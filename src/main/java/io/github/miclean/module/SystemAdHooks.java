@@ -14,7 +14,6 @@ import java.lang.reflect.Modifier;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicBoolean;
-import org.json.JSONObject;
 
 /** Rules are opt-in and restricted to these two system apps' main UI processes. */
 final class SystemAdHooks {
@@ -56,30 +55,11 @@ final class SystemAdHooks {
 
     static void game(ClassLoader loader, SharedPreferences prefs) {
         if (prefs.getBoolean(Rules.GAME_RECOMMEND_SWITCH, false)) {
-            if (HyperOsVersion.MAJOR == 4) gameNativeRecommendation(loader);
-            try {
-                // The page provider is private to GameBoosterRichWebActivity. Change only
-                // its H5 promotion-layout hint; retain language, GPU, account and native region.
-                Class<?> contract = Reflect.findClass("com.miui.securityadd.richweb.bridge.IPageProvider", loader);
-                Method method = gameMethod(loader, HyperOsVersion.MAJOR, 13, 14, contract,
-                        "getConfiguration", String.class);
-                HookRuntime.hookMethod(method, new MethodHook() {
-                    final AtomicBoolean logged = new AtomicBoolean();
-                    @Override protected void afterHookedMethod(Param p) {
-                        if (p.hasThrowable() || !(p.getResult() instanceof String)) return;
-                        try {
-                            JSONObject value = new JSONObject((String) p.getResult());
-                            if (!(value.opt("is_international") instanceof Boolean)
-                                    || !value.has("language") || !value.has("device") || !value.has("gpu_enable")) return;
-                            value.put("is_international", true);
-                            p.setResult(value.toString());
-                            if (logged.compareAndSet(false, true)) HookEntry.report("hit system.game.promotion-layout");
-                        } catch (Exception ignored) { /* Unknown page configuration stays intact. */ }
-                    }
-                });
-                HookEntry.report("installed system.game.promotion-layout " + method.getDeclaringClass().getName());
-            } catch (Throwable e) { HookEntry.report("skip system.game.promotion-layout: " + e.getClass().getSimpleName()); }
-            gameEmptyPromotion(loader);
+            // SecurityAdd can ship either page or both on the same ROM.
+            Class<?> nativePage = Reflect.findClassIfExists(
+                    "com.miui.gamebooster.homepage.game.GamePageFragment", loader);
+            if (nativePage != null) gameNativeRecommendation(nativePage);
+            if (Reflect.findClassIfExists(GAME_ACTIVITY, loader) != null) gameWebPromotions(loader);
         }
         if (prefs.getBoolean(Rules.GAME_POPUP_SWITCH, false)) {
             try {
@@ -100,10 +80,8 @@ final class SystemAdHooks {
         }
     }
 
-    private static void gameNativeRecommendation(ClassLoader loader) {
+    private static void gameNativeRecommendation(Class<?> page) {
         try {
-            Class<?> page = Reflect.findClass(
-                    "com.miui.gamebooster.homepage.game.GamePageFragment", loader);
             Method method = page.getDeclaredMethod("shouldShowRecommendCard");
             if (method.getReturnType() != boolean.class || Modifier.isStatic(method.getModifiers()))
                 throw new NoSuchMethodException("native recommendation visibility");
@@ -127,50 +105,29 @@ final class SystemAdHooks {
         }
     }
 
-    private static void gameEmptyPromotion(ClassLoader loader) {
-        try {
-            Method method = gameMethod(loader, HyperOsVersion.MAJOR, 10, 11, WebViewClient.class,
-                    "onPageFinished", void.class, WebView.class, String.class);
-            HookRuntime.hookMethod(method, new MethodHook() {
+    private static void gameWebPromotions(ClassLoader loader) {
+        // Match the WebView client by its callback, not the Android or HyperOS version.
+        for (int suffix : new int[]{10, 11}) {
+            Class<?> client = Reflect.findClassIfExists(GAME_ACTIVITY + "$" + suffix, loader);
+            if (client == null || !WebViewClient.class.isAssignableFrom(client)) continue;
+            try {
+                Method method = client.getDeclaredMethod("onPageFinished", WebView.class, String.class);
+                if (method.getReturnType() != void.class || Modifier.isStatic(method.getModifiers())) continue;
+                HookRuntime.hookMethod(method, new MethodHook() {
                     @Override protected void afterHookedMethod(Param p) {
                         if (p.hasThrowable() || !(p.args[0] instanceof WebView)) return;
-                        android.net.Uri uri = android.net.Uri.parse(String.valueOf(p.args[1]));
-                        if (!"https".equals(uri.getScheme()) || !"gamespace.sec.miui.com".equals(uri.getHost())
-                                || !("/".equals(uri.getPath()) || "".equals(uri.getPath()))) return;
                         WebView web = (WebView) p.args[0];
-                        // Match the empty-game promotion's three unique siblings. No global
-                        // DOM text scan, network filter, localStorage or settings mutation.
-                        String script = "(()=>{if(window.__noadmiEmptyPromotion)return;"
-                            + "window.__noadmiEmptyPromotion=true;const apply=()=>{"
-                            + "for(const bg of document.querySelectorAll('.text-bg')){const p=bg.parentElement;"
-                            + "if(!p||!p.querySelector('.get-width')||!p.querySelector('.mask')"
-                            + "||!bg.querySelector('img[alt=\"text_bg\"],img[src*=\"text_bg.png\"]'))continue;"
-                            + "p.style.display='none';}};apply();"
-                            + "new MutationObserver(apply).observe(document.documentElement,{childList:true,subtree:true});})()";
-                        web.evaluateJavascript(script, null);
-                        HookEntry.report("applied system.game.empty-promotion observer");
+                        if (!GameHomePage.matches((String) p.args[1]) || !GameHomePage.matches(web.getUrl())) return;
+                        web.evaluateJavascript(GameHomeScript.source(), null);
                     }
                 });
-            HookEntry.report("installed system.game.empty-promotion " + method.getDeclaringClass().getName());
-        } catch (Throwable e) { HookEntry.report("skip system.game.empty-promotion: " + e.getClass().getSimpleName()); }
-    }
-
-    static Method gameMethod(ClassLoader loader, int osMajor, int legacy, int os4,
-            Class<?> contract, String name, Class<?> result, Class<?>... parameters)
-            throws NoSuchMethodException {
-        // SecurityAdd updates independently of the ROM, so verify both known declarations.
-        int[] candidates = osMajor == 4 ? new int[]{os4, legacy} : new int[]{legacy, os4};
-        for (int candidate : candidates) {
-            try {
-                Class<?> cls = Class.forName(GAME_ACTIVITY + "$" + candidate, false, loader);
-                if (!contract.isAssignableFrom(cls)) continue;
-                Method method = cls.getDeclaredMethod(name, parameters);
-                if (method.getReturnType() == result && !Modifier.isStatic(method.getModifiers())) return method;
-            } catch (ClassNotFoundException | NoSuchMethodException ignored) {
-                // Try the other audited declaration.
+                HookEntry.report("installed system.game.web-promotions " + client.getName());
+            } catch (NoSuchMethodException ignored) {
+                // Some builds use this anonymous class for a different callback.
+            } catch (Throwable e) {
+                HookEntry.report("skip system.game.web-promotions: " + e.getClass().getSimpleName());
             }
         }
-        throw new NoSuchMethodException(GAME_ACTIVITY + "#" + name);
     }
 
     private static final class NetworkWatcher implements ViewTreeObserver.OnGlobalLayoutListener,
