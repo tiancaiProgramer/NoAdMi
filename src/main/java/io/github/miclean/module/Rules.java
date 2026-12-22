@@ -38,6 +38,7 @@ public final class Rules {
         }
     }
     public static final TestedApp[] TESTED_APPS = {
+        new TestedApp("米家（Play 版）", HOME, "11.10.702", 11100702L, 110, "0.12.25"),
         new TestedApp("小米账号（后台广告开关）", "com.xiaomi.account", "R-25.10.23.03", 325102303L, 25, "0.9.3"),
         new TestedApp("系统设置（个性化广告）", "com.android.settings", "16", 36L, 24, "0.9.2"),
         new TestedApp("天气（官方开关）", "com.miui.weather2", "17.0.3.34-HD", 170003034L, 24, "0.9.2"),

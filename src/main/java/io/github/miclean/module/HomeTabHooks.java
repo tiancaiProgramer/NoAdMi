@@ -13,7 +13,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 public final class HomeTabHooks {
     private HomeTabHooks() {}
 
-    public static void install(ClassLoader loader, final Set<String> hidden) {
+    public static void install(ClassLoader loader, final Set<String> hidden, boolean play1110) {
         try {
             Class<?> indicatorClass = Reflect.findClass(
                 "com.xiaomi.smarthome.newui.buttomtab.TabPageIndicatorNew", loader);
@@ -23,16 +23,16 @@ public final class HomeTabHooks {
                 refresh = indicatorClass.getDeclaredMethod("notifyDataSetChanged");
                 descriptorField = "tab";
             } catch (NoSuchMethodException ignored) {
-                // Play 11.7.704 obfuscates the refresh method and TabView descriptor.
-                Class<?> tab = Reflect.findClass("_m_j.s1e", loader);
-                Class<?> descriptor = Reflect.findClass("_m_j.hh6", loader);
+                // Both Play builds obfuscate the TabView and its descriptor differently.
+                descriptorField = play1110 ? "Ooooooo" : "o00O0O";
+                Class<?> tab = Reflect.findClass(play1110 ? "_m_j.w8f" : "_m_j.s1e", loader);
+                Class<?> descriptor = Reflect.findClass(play1110 ? "_m_j.v57" : "_m_j.hh6", loader);
                 Class<?> tabId = Reflect.findClass("com.xiaomi.smarthome.tab.TabId", loader);
-                if (!tabId.isEnum() || tab.getDeclaredField("o00O0O").getType() != descriptor
+                if (!tabId.isEnum() || tab.getDeclaredField(descriptorField).getType() != descriptor
                         || descriptor.getDeclaredField("OooO00o").getType() != tabId
                         || tab.getDeclaredMethod("setTabInfo", descriptor).getReturnType() != void.class)
                     throw new NoSuchMethodException("Play tab shape");
                 refresh = indicatorClass.getDeclaredMethod("OooO00o");
-                descriptorField = "o00O0O";
             }
             if (refresh.getReturnType() != void.class || Modifier.isStatic(refresh.getModifiers()))
                 throw new NoSuchMethodException("tab refresh shape");

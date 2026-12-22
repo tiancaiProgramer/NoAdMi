@@ -1,6 +1,7 @@
 package io.github.miclean.module;
 
 import android.content.Context;
+import android.widget.TextView;
 import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -52,11 +53,28 @@ final class RegionHooks {
     }
 
     static void home(ClassLoader loader) {
+        // Resolve the owner through the named coroutine. Obfuscated task names can
+        // belong to unrelated jobs after a Play update.
+        Class<?> resume;
+        Class<?> job;
+        boolean current;
         try {
-            Class<?> utility = Reflect.findClass("_m_j.wq5", loader);
-            // The companion download URL builder is part of this method's shape.
-            require(utility.getDeclaredMethod("OooOO0O", Context.class), String.class, true);
-            Method prompt = utility.getDeclaredMethod("OoooOO0");
+            resume = Reflect.findClass("com.xiaomi.smarthome.task.SplitePackageCheckJob$onStart$1", loader);
+            job = resume.getDeclaredField("this$0").getType();
+            current = job.getName().equals("com.xiaomi.smarthome.task.OooOO0O");
+            if (!current && !job.getName().equals("com.xiaomi.smarthome.task.OooOO0"))
+                throw new NoSuchFieldException("Unknown split-package job");
+        } catch (Throwable e) {
+            skip("home.play.split-package-job", e);
+            return;
+        }
+
+        try {
+            // Play 11.10.702 and 11.7.704 have distinct download URL and prompt renderers.
+            Class<?> utility = Reflect.findClass(current ? "_m_j.cif" : "_m_j.wq5", loader);
+            require(utility.getDeclaredMethod(current ? "OooO0o" : "OooOO0O", Context.class), String.class, true);
+            require(utility.getDeclaredMethod(current ? "OooO0Oo" : "OooO0oO", TextView.class), void.class, true);
+            Method prompt = utility.getDeclaredMethod(current ? "OoooOOO" : "OoooOO0");
             require(prompt, boolean.class, true);
             HookRuntime.hookMethod(prompt, new MethodHook() {
                 private final AtomicBoolean logged = new AtomicBoolean();
@@ -69,18 +87,15 @@ final class RegionHooks {
         } catch (Throwable e) { skip("home.play.split-package-prompt", e); }
 
         try {
-            Class<?> job = Reflect.findClass("com.xiaomi.smarthome.task.OooOO0", loader);
             Class<?> activity = Reflect.findClass("androidx.fragment.app.FragmentActivity", loader);
-            Class<?> continuation = Reflect.findClass("kotlin.coroutines.Continuation", loader);
-            Class<?> resume = Reflect.findClass(
-                "com.xiaomi.smarthome.task.SplitePackageCheckJob$onStart$1", loader);
-            // Check the dedicated coroutine's enclosing job field before hooking an
-            // obfuscated class. Return the host's Unit so its task graph can continue.
-            if (resume.getDeclaredField("this$0").getType() != job)
-                throw new NoSuchFieldException("split-package job");
-            Class<?> unit = Reflect.findClass("_m_j.wne", loader);
+            Class<?> continuation = Reflect.findClass(current ? "_m_j.ug3" : "kotlin.coroutines.Continuation", loader);
+            if (!continuation.isInterface() || !continuation.isAssignableFrom(resume))
+                throw new NoSuchMethodException("split-package continuation");
+            // Return the host's Kotlin Unit so subsequent startup tasks still run.
+            Class<?> unit = Reflect.findClass(current ? "_m_j.svf" : "_m_j.wne", loader);
             final Object done = Reflect.getStaticObjectField(unit, "OooO00o");
-            if (!unit.isInstance(done)) throw new IllegalStateException("Unit singleton");
+            if (!unit.isInstance(done) || !"kotlin.Unit".equals(done.toString()))
+                throw new IllegalStateException("Unit singleton");
             Method run = job.getDeclaredMethod("OooO0o0", activity, continuation);
             require(run, Object.class, false);
             HookRuntime.hookMethod(run, new MethodHook() {

@@ -1,6 +1,6 @@
 # NoAdMi
 
-> **当前预发布：[0.12.23-preview / code108](https://github.com/tiancaiProgramer/NoAdMi/releases/tag/v0.12.23-preview)。** 修复游戏助手隐藏推广时「网络加速」入口消失的问题。MIX Fold 3 已完成 HyperOS 4 网页版游戏助手实测。**小米 15 国行 HyperOS 4 的游戏助手原生页面待复测**，详见[待测试清单](PENDING_TESTS.md)。
+> **当前预发布：[0.12.25-preview / code110](https://github.com/tiancaiProgramer/NoAdMi/releases/tag/v0.12.25-preview)。** 适配米家 Play 版 11.10.702 的中国大陆下载提示、开屏广告、「我的」横幅和底栏。小米 15 国行 HyperOS 4 游戏助手原生页面待复测，详见[待测试清单](PENDING_TESTS.md)。
 
 > **历史预发布：[0.12.22-preview / code107](https://github.com/tiancaiProgramer/NoAdMi/releases/tag/v0.12.22-preview)。** 按本机已安装应用显示设置，网络助手合并充值与套餐推广开关。
 
@@ -159,6 +159,7 @@ JSON5 查看改用后台分段索引和原生可复用列表，单个文本段�
 
 | 测试批次（新到旧） | 应用 | 包名 | 版本 | versionCode |
 |---|---|---|---|---|
+| 0.12.25 | 米家 Play 版 | `com.xiaomi.smarthome` | 11.10.702 | 11100702 |
 | 0.11.2（统一推荐；详情资源 3176） | 应用商店 | `com.xiaomi.market` | 5.18.0 | 5003340 |
 | 0.11.0（开屏 Hook；信息流加载） | 浏览器 | `com.android.browser` | 20.2.101027 | 200201000 |
 | 0.9.3 | 小米账号（后台广告开关） | `com.xiaomi.account` | R-25.10.23.03 | 325102303 |
