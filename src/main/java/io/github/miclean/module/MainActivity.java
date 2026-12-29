@@ -50,6 +50,7 @@ public final class MainActivity extends Activity {
         }
     }
     private Map<String, PackageInfo> installed;
+    private OptionAvailability available;
     private final BroadcastReceiver packageChanges = new BroadcastReceiver() {
         @Override public void onReceive(Context context, Intent intent) {
             if (reloadInstalledTargets()) render();
@@ -75,6 +76,7 @@ public final class MainActivity extends Activity {
         subscriptionActions=new SubscriptionActions(this,()->{if(smartSkip!=null)smartSkip.refresh();},()->{if(smartSkip!=null)smartSkip.refresh();});
         Settings.listen(settingsListener);
         installed = InstalledTargets.read(getPackageManager());
+        available = OptionAvailability.read(getPackageManager(), installed);
         render();
     }
     @Override public void onDestroy() { Settings.unlisten(settingsListener); if(smartSkip!=null)smartSkip.close(); if(subscriptionActions!=null)subscriptionActions.close(); super.onDestroy(); }
@@ -83,6 +85,7 @@ public final class MainActivity extends Activity {
         super.onStart();
         IntentFilter filter = new IntentFilter(Intent.ACTION_PACKAGE_ADDED);
         filter.addAction(Intent.ACTION_PACKAGE_REMOVED);
+        filter.addAction(Intent.ACTION_PACKAGE_CHANGED);
         filter.addAction(Intent.ACTION_PACKAGE_REPLACED);
         filter.addDataScheme("package");
         registerReceiver(packageChanges, filter);
@@ -112,6 +115,7 @@ public final class MainActivity extends Activity {
                 }
         }
         installed = current;
+        if (changed) available = OptionAvailability.read(getPackageManager(), current);
         return changed;
     }
 
@@ -233,17 +237,26 @@ public final class MainActivity extends Activity {
     }
 
     private void advertisingCard() {
-        LinearLayout box = fold(card(), "advertising", "广告管理", "官方广告设置 · App 广告 · 智能跳过", 0, 21, true);
-        List<NativeAdRules.Entry> officialEntries = NativeAdRules.forInstalled(installed.keySet());
+        List<NativeAdRules.Entry> officialEntries = available.official(installed.keySet());
+        boolean hasAds = OptionAvailability.hasAds(installed.keySet());
+        String caption = (officialEntries.isEmpty() ? "" : "官方广告设置 · ")
+                + (hasAds ? "App 广告 · " : "") + "智能跳过";
+        LinearLayout box = fold(card(), "advertising", "广告管理", caption, 0, 21, true);
         nativeAds = null;
         if (!officialEntries.isEmpty()) {
             LinearLayout official = fold(box, "system_official", "官方广告设置",
                     "独立操作原应用的 " + officialEntries.size() + " 项真实开关", 0, 16, false);
             nativeAds = new NativeAdsPanel(this, official, this::savedNotice, officialEntries);
         }
+        if (hasAds) appAds(box);
+        LinearLayout skip = fold(box, "smart_skip", "智能跳过", "GKD 格式订阅 · 无障碍自动执行", 0, 16, false);
+        smartSkip = new SmartSkipPanel(this, skip, subscriptionActions);
+    }
+
+    private void appAds(LinearLayout box) {
         LinearLayout ads = fold(box, "app_ads", "App 广告", "按应用管理广告与推广隐藏", 2, 16, false);
-        bulkAdControl(ads);
-        label(ads, "按应用分组的下方单项就是总开关联动清单。打开补全可用广告隐藏，关闭停用；官方广告与程序管理独立操作。", 12, MUTED, false);
+        bulkAdControl(ads, "广告隐藏总开关", "App 广告隐藏状态");
+        label(ads, "总开关仅联动广告隐藏项，不改变底栏、官方广告设置或程序管理选项。", 12, MUTED, false);
         if (installed.containsKey(Rules.HOME)) {
             LinearLayout homeAds = adCategory(ads, "ad_home", "米家", 2);
             installedAppInfo(homeAds, Rules.HOME, "");
@@ -254,7 +267,8 @@ public final class MainActivity extends Activity {
             LinearLayout healthAds = adCategory(ads, "ad_health", "小米运动健康", 7);
             installedAppInfo(healthAds, Rules.HEALTH, "国内版：");
             installedAppInfo(healthAds, Rules.HEALTH_PLAY, "Play 版：");
-            label(healthAds, "同时作用于已安装的国内版与 Play 版。", 12, MUTED, false);
+            if (installed.containsKey(Rules.HEALTH) && installed.containsKey(Rules.HEALTH_PLAY))
+                label(healthAds, "同时作用于已安装的国内版与 Play 版。", 12, MUTED, false);
             addToggle(healthAds, "隐藏启动页广告与素材预取", Rules.HEALTH_SWITCH, true);
             addToggle(healthAds, "隐藏健康页底部推广横幅", Rules.HEALTH_HOME_BANNER_SWITCH, true);
             addToggle(healthAds, "隐藏设备页推广横幅", Rules.HEALTH_DEVICE_BANNER_SWITCH, true);
@@ -263,19 +277,27 @@ public final class MainActivity extends Activity {
             addToggle(healthAds, "隐藏“我的”页活动横幅", Rules.HEALTH_BANNER_SWITCH, true);
             addToggle(healthAds, "隐藏会员、支付与问诊推广", Rules.HEALTH_MEMBER_SWITCH, true);
         }
+        if (installed.containsKey(Rules.MARKET)) {
+            LinearLayout marketAds = adCategory(ads, "ad_market", "应用商店", available.marketBanner ? 3 : 2);
+            installedAppInfo(marketAds, Rules.MARKET, "");
+            bulkAdControl(marketAds, "一键关闭广告", "应用商店广告隐藏状态");
+            addToggle(marketAds, "隐藏开屏广告", PromotionRules.MARKET_SPLASH, false);
+            addToggle(marketAds, "隐藏应用内推荐", PromotionRules.MARKET_RECOMMEND, false);
+            if (available.marketBanner) addToggle(marketAds, "隐藏“我的”页横幅", PromotionRules.MARKET_MINE_BANNER, false);
+            label(marketAds, "需勾选应用商店作用域。应用内推荐包含已适配的首页横幅、首次／回流、下载／更新、详情小卡及同类推荐。", 12, MUTED, false);
+            if (!available.marketTabs.isEmpty()) {
+                LinearLayout tabs = fold(marketAds, "market_tabs", "底栏管理", "", 1, 14, false);
+                indentedHelp(tabs, "首页始终保留。广告开关不影响底栏。");
+                for (MarketTab tab : available.marketTabs)
+                    directToggle(tabs, "隐藏“" + tab.title + "”", tab.key, false);
+            }
+        }
         if (installed.containsKey(Rules.BROWSER)) {
             LinearLayout browserAds = adCategory(ads, "ad_browser", "小米浏览器", 2);
             installedAppInfo(browserAds, Rules.BROWSER, "");
             addToggle(browserAds, "隐藏主动与第三方唤起开屏广告", PromotionRules.BROWSER_SPLASH, false);
             addToggle(browserAds, "过滤信息流广告卡片", PromotionRules.BROWSER_FEED, false);
             label(browserAds, "需勾选浏览器作用域；仅处理浏览器自身推广，保留普通信息流内容，网页内广告不在此范围。", 12, MUTED, false);
-        }
-        if (installed.containsKey(Rules.MARKET)) {
-            LinearLayout marketAds = adCategory(ads, "ad_market", "应用商店", 2);
-            installedAppInfo(marketAds, Rules.MARKET, "");
-            addToggle(marketAds, "隐藏开屏广告", PromotionRules.MARKET_SPLASH, false);
-            addToggle(marketAds, "隐藏应用内推荐", PromotionRules.MARKET_RECOMMEND, false);
-            label(marketAds, "需勾选应用商店作用域。应用内推荐包含已适配的首页横幅、首次／回流、下载／更新、详情小卡及同类推荐。", 12, MUTED, false);
         }
         if (installed.containsKey(Rules.SECURITY_CENTER)) {
             LinearLayout networkAds = adCategory(ads, "ad_network", "网络助手（手机管家）", 2);
@@ -293,8 +315,6 @@ public final class MainActivity extends Activity {
             addToggle(gameAds, "隐藏迅游新人加速推广弹窗", Rules.GAME_POPUP_SWITCH, false);
             label(gameAds, "需勾选系统服务组件作用域。推荐隐藏会收起热玩排行、游戏盒子等推广入口，保留已添加游戏与设置。", 12, MUTED, false);
         }
-        LinearLayout skip = fold(box, "smart_skip", "智能跳过", "GKD 格式订阅 · 无障碍自动执行", 0, 16, false);
-        smartSkip = new SmartSkipPanel(this, skip, subscriptionActions);
     }
 
     private LinearLayout adCategory(LinearLayout parent,String id,String title,int count){
@@ -315,8 +335,10 @@ public final class MainActivity extends Activity {
         if (installed.containsKey(Rules.HOME)) {
             LinearLayout home = fold(box, "app_home", "米家", "", 1, 16, true);
             installedAppInfo(home, Rules.HOME, "");
-            directToggle(home, "中国大陆兼容（实验）", Rules.HOME_REGION_SWITCH, false);
-            indentedHelp(home, "Play 版：跳过下载大陆版的提示，仍按所选地区使用；登录与设备服务需实际验证。");
+            if (available.homeRegion) {
+                directToggle(home, "中国大陆兼容（实验）", Rules.HOME_REGION_SWITCH, false);
+                indentedHelp(home, "Play 版可跳过下载大陆版的提示，仍按所选地区使用。");
+            }
             LinearLayout tabs = fold(home, "home_tabs", "底栏", "", 1, 14, false);
             indentedHelp(tabs, "至少保留一个页面，否则恢复原底栏；关闭隐藏后遵循米家原配置。");
             for (int i = 0; i < Rules.HOME_TAB_IDS.length; i++) directToggle(tabs,
@@ -422,7 +444,8 @@ public final class MainActivity extends Activity {
             String summary = caption;
             if (countMode != 0) {
                 SettingCounts counts = new SettingCounts();
-                for (RuleToggle row : ruleToggles) if (within(row.view, body))
+                for (RuleToggle row : ruleToggles) if (within(row.view, body)
+                        && (countMode != 2 || BulkEnablePolicy.eligible(row.keys[0])))
                     counts.include(row.selected(prefs), row.keys.length);
                 summary = countMode == 2 ? counts.advertisingSummary() : counts.settingsSummary();
                 quantity.setText(counts.enabled + "/" + counts.available + " 项"
@@ -532,13 +555,13 @@ public final class MainActivity extends Activity {
         return result;
     }
 
-    private void bulkAdControl(LinearLayout parent) {
+    private void bulkAdControl(LinearLayout parent, String title, String statusTag) {
         Switch toggle = new Switch(this);
-        toggle.setText("广告隐藏总开关"); toggle.setContentDescription("广告隐藏总开关");
+        toggle.setText(title); toggle.setContentDescription(title);
         SettingsRow.style(this, toggle);
         parent.addView(toggle, new LinearLayout.LayoutParams(-1, -2));
         TextView summary = label(parent, "", 12, ORANGE, false);
-        summary.setTag("App 广告隐藏状态");
+        summary.setTag(statusTag);
         final boolean[] updating = {false};
         refreshers.add(() -> {
             SettingCounts counts = new SettingCounts();

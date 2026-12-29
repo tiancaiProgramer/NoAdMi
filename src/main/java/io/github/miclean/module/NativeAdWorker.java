@@ -2,7 +2,6 @@ package io.github.miclean.module;
 
 import android.content.Context;
 import android.content.SharedPreferences;
-import android.content.res.XmlResourceParser;
 import android.os.Looper;
 import android.os.Process;
 import android.system.Os;
@@ -14,7 +13,6 @@ import java.util.List;
 import java.util.concurrent.TimeUnit;
 import org.json.JSONArray;
 import org.json.JSONObject;
-import org.xmlpull.v1.XmlPullParser;
 
 /** Root entry with a fixed command table. No arbitrary paths, keys or components accepted. */
 public final class NativeAdWorker {
@@ -205,17 +203,7 @@ public final class NativeAdWorker {
             if ("weather".equals(e.group) && flutterWeather(target,e)) return;
             throw new IllegalStateException("此应用版本未识别到官方开关");
         }
-        try (XmlResourceParser xml = target.getResources().getXml(id)) {
-            while (xml.next() != XmlPullParser.END_DOCUMENT) {
-                if (xml.getEventType() != XmlPullParser.START_TAG) continue;
-                for (int i = 0; i < xml.getAttributeCount(); i++) {
-                    if (!"key".equals(xml.getAttributeName(i))) continue;
-                    int resource = xml.getAttributeResourceValue(i, 0);
-                    String key = resource == 0 ? xml.getAttributeValue(i) : target.getString(resource);
-                    if (e.uiKey.equals(key)) return;
-                }
-            }
-        }
+        if (OptionAvailability.containsKey(target.getResources(), id, e.uiKey)) return;
         throw new IllegalStateException("未匹配官方开关，保留原状态");
     }
 

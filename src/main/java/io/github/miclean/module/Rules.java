@@ -38,6 +38,7 @@ public final class Rules {
         }
     }
     public static final TestedApp[] TESTED_APPS = {
+        new TestedApp("应用商店（底栏管理）", MARKET, "5.22.2", 5003422L, 111, "0.12.26"),
         new TestedApp("米家（Play 版）", HOME, "11.10.702", 11100702L, 110, "0.12.25"),
         new TestedApp("小米账号（后台广告开关）", "com.xiaomi.account", "R-25.10.23.03", 325102303L, 25, "0.9.3"),
         new TestedApp("系统设置（个性化广告）", "com.android.settings", "16", 36L, 24, "0.9.2"),

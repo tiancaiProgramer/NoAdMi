@@ -23,7 +23,7 @@ public final class PromotionRulesTest {
         check(((List<?>)AdFeedFilter.filter(mixed,Feed.class,item->((Feed)item).ad)).get(1)==null);
         List<Feed> errorList=Arrays.asList(new Feed(0,true),new Feed(1,false));List<Feed> snapshot=new ArrayList<>(errorList);
         try{AdFeedFilter.filter(errorList,Feed.class,item->{throw new IllegalStateException("unknown schema");});throw new AssertionError();}catch(IllegalStateException expected){check(errorList.equals(snapshot));}
-        Set<String> keys=new HashSet<>(Arrays.asList(PromotionRules.KEYS));check(keys.size()==4);
+        Set<String> keys=new HashSet<>(Arrays.asList(PromotionRules.KEYS));check(keys.size()==5);
         for(int mask=0;mask<64;mask++){
             boolean[] legacy=new boolean[6];for(int i=0;i<6;i++)legacy[i]=(mask&(1<<i))!=0;
             check(PromotionRules.mergedRecommendations(false,false,legacy)==(mask!=0));

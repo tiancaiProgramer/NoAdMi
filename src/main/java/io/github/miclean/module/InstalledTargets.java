@@ -17,7 +17,10 @@ final class InstalledTargets {
         Map<String, PackageInfo> installed = new LinkedHashMap<>();
         for (String pkg : supported) {
             try {
-                installed.put(pkg, packages.getPackageInfo(pkg, 0));
+                PackageInfo info = packages.getPackageInfo(pkg, 0);
+                if (info.applicationInfo != null && info.applicationInfo.enabled
+                        && (info.applicationInfo.flags & android.content.pm.ApplicationInfo.FLAG_INSTALLED) != 0)
+                    installed.put(pkg, info);
             } catch (PackageManager.NameNotFoundException absent) {
                 // The target is unavailable in this user profile.
             }

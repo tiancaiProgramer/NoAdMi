@@ -70,6 +70,7 @@ public final class BulkUiSmoke extends Instrumentation {
         Map<?,?> original = (Map<?,?>)installed.get(activity);
         Map<?,?> withoutMarket = new LinkedHashMap<>(original);
         boolean hadMarket = withoutMarket.remove("com.xiaomi.market") != null;
+        int marketCount = tagged(activity.getWindow().getDecorView(),"market_mine_banner") == null ? 2 : 3;
         Map<String,?> before = new HashMap<>(prefs.getAll());
         try {
             installed.set(activity, withoutMarket);
@@ -80,7 +81,7 @@ public final class BulkUiSmoke extends Instrumentation {
             check(!officialRows.containsKey("market_personal"), "Uninstalled market official setting rendered");
             List<Switch> ads = new ArrayList<>();
             switches(tagged(root, "body:app_ads"), ads);
-            check(ads.size() == presentCount - (hadMarket ? 2 : 0), "Absent market changes advertised count");
+            check(ads.size() == presentCount - (hadMarket ? marketCount : 0), "Absent market changes advertised count");
             TextView summary = (TextView)tagged(root, "App 广告隐藏状态");
             check(summary.getText().toString().contains("/"+ads.size()+" 项"), "Hidden market counted in master");
             check(before.equals(prefs.getAll()), "Filtering the installed-app list changed a saved setting");
@@ -109,11 +110,25 @@ public final class BulkUiSmoke extends Instrumentation {
             check(tagged(root,"group:system_official").getParent()==tagged(root,"group:app_ads").getParent()&&((ViewGroup)tagged(root,"group:system_official").getParent()).indexOfChild(tagged(root,"group:system_official"))<((ViewGroup)tagged(root,"group:app_ads").getParent()).indexOfChild(tagged(root,"group:app_ads")),"Official settings must precede App ads");
             open(root,"app_ads");check(master.isShown()&&master.isEnabled(),"Advertising master unavailable");
             List<Switch> advertising=new ArrayList<>(),functional=new ArrayList<>();switches(ads,advertising);switches(program,functional);
+            View marketTabs = tagged(root,"body:market_tabs");
+            if (marketTabs != null) {
+                List<Switch> navigation = new ArrayList<>();
+                switches(marketTabs,navigation);
+                check(!navigation.isEmpty() && navigation.size()<=8,"Empty or duplicate market tabs");
+                advertising.removeAll(navigation);
+                Switch local = (Switch)text(tagged(root,"body:ad_market"),"一键关闭广告");
+                check(local!=null && local.isEnabled(),"Market master unavailable");
+                Map<String,?> beforeMarket = new HashMap<>(prefs.getAll());
+                local.performClick();
+                unchanged(beforeMarket,prefs.getAll(),new HashSet<>(Arrays.asList("market_splash","market_recommend","market_mine_banner")));
+                for (Switch row:navigation) check(row.isChecked()==Boolean.TRUE.equals(beforeMarket.get(row.getTag())),"Market master changed tab");
+                restore(prefs,beforeMarket);refresh();
+            }
             Map<?,?> installed = (Map<?,?>)field(activity, "installed");
             String[] packages = {"com.xiaomi.smarthome", "com.mi.health", "com.android.browser", "com.xiaomi.market",
                     "com.miui.securitycenter", "com.miui.securityadd"};
             String[] groups = {"ad_home", "ad_health", "ad_browser", "ad_market", "ad_network", "ad_game"};
-            int[] counts = {2, 7, 2, 2, 2, 2};
+            int[] counts = {2, 7, 2, tagged(root,"market_mine_banner")==null ? 2 : 3, 2, 2};
             int expectedAds = 0;
             for (int i=0;i<groups.length;i++) {
                 boolean present = installed.containsKey(packages[i]) || (i==1 && installed.containsKey("com.xiaomi.wearable"));
@@ -121,7 +136,7 @@ public final class BulkUiSmoke extends Instrumentation {
                 if (present) { expectedAds += counts[i]; open(ads, groups[i]); }
             }
             boolean play = installed.containsKey("com.xiaomi.wearable");
-            check(advertising.size()==expectedAds&&functional.size()==(play?29:28),"Displayed classification count changed");
+            check(advertising.size()==expectedAds&&functional.size()==27+(play?1:0)+(tagged(root,"home_play_mainland")!=null?1:0),"Displayed classification count changed");
             check((tagged(root,"health_play_mainland")!=null)==play,"Absent Play-only option rendered");
             for (String id : new String[]{"system_official","app_ads","app_home","app_health","home_tabs","home_mine","health_mine"}) {
                 View heading=tagged(root,"fold:"+id),guide=tagged(root,"guide:"+id);
@@ -135,7 +150,7 @@ public final class BulkUiSmoke extends Instrumentation {
             check(eligible.contains("system_network_traffic_recharge")&&eligible.contains("system_network_phone_recharge"),"Recharge entries not classified as ads");
             for(Switch row:functional)check(!eligible.contains(row.getTag()),"Functional item included in advertising");
             open(root,"app_home");open(root,"app_health");
-            for(String key:new String[]{"home_play_mainland","health_play_mainland","health_sport_group"}){if("health_play_mainland".equals(key)&&!play)continue;Switch row=(Switch)tagged(root,key);String parent=key.startsWith("home")?"body:app_home":"body:app_health";check(row!=null&&row.getParent()==tagged(root,parent),"Single option has extra category "+key);check(row.getMinHeight()==master.getMinHeight(),"Direct and ad row heights differ");check(row.getPaddingLeft()==Math.round(22*activity.getResources().getDisplayMetrics().density),"Direct row text not aligned");}
+            for(String key:new String[]{"home_play_mainland","health_play_mainland","health_sport_group"}){if(("health_play_mainland".equals(key)&&!play)||("home_play_mainland".equals(key)&&tagged(root,key)==null))continue;Switch row=(Switch)tagged(root,key);String parent=key.startsWith("home")?"body:app_home":"body:app_health";check(row!=null&&row.getParent()==tagged(root,parent),"Single option has extra category "+key);check(row.getMinHeight()==master.getMinHeight(),"Direct and ad row heights differ");check(row.getPaddingLeft()==Math.round(22*activity.getResources().getDisplayMetrics().density),"Direct row text not aligned");}
             for(String id:new String[]{"home_tabs","home_mine","health_mine"}){View header=tagged(root,"fold:"+id);check(header!=null&&header.getMinimumHeight()==master.getMinHeight(),"Fold and direct row heights differ");}
             Map<String,?> before=new HashMap<>(prefs.getAll());SharedPreferences.Editor seed=prefs.edit();int available=0;for(Switch row:advertising)if(row.isEnabled()){for(String key:keys(row))seed.putBoolean(key,false);available++;}check(available>1,"Insufficient installed test controls");check(seed.commit(),"Seed failed");refresh();
             TextView summary=(TextView)tagged(root,"App 广告隐藏状态");check(summary!=null,"Advertising summary missing");

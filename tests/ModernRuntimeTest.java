@@ -94,12 +94,13 @@ public final class ModernRuntimeTest {
         } catch (IllegalStateException e) { check(e == original); }
         check(chain.calls == 1);
         List<Rules.TestedApp> sorted = Rules.testedAppsNewestFirst();
-        check(sorted.size() == 15);
-        check(sorted.get(0).testedRelease.equals("0.12.25"));
+        check(sorted.size() == 16);
+        check(sorted.get(0).testedRelease.equals("0.12.26"));
+        check(sorted.get(1).testedRelease.equals("0.12.25"));
         check(Rules.testedVersion(Rules.HOME, "11.10.702", 11100702L));
         check(Rules.testedVersion(Rules.HOME, "11.7.704", 11070704L));
-        check(sorted.get(1).testedRelease.equals("0.11.2"));
-        check(sorted.get(11).label.contains("国内"));
+        check(sorted.get(2).testedRelease.equals("0.11.2"));
+        check(sorted.get(12).label.contains("国内"));
         for (int i = 1; i < sorted.size(); i++) check(sorted.get(i - 1).testedBatch >= sorted.get(i).testedBatch);
         check(Rules.testedVersion(Rules.HOME, "11.8.705", 110817051L));
         check(Rules.testedVersion(Rules.SECURITY_ADD, "9.12.05-260130.0.1", 91205L));

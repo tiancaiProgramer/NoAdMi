@@ -3,9 +3,10 @@ package io.github.miclean.module;
 /** Narrow native advertising decisions, verified against the tested Browser/GetApps APKs. */
 final class PromotionRules {
     static final String BROWSER_SPLASH="browser_splash",BROWSER_FEED="browser_feed_ads";
-    static final String MARKET_SPLASH="market_splash",MARKET_RECOMMEND="market_recommend";
+    static final String MARKET_SPLASH="market_splash",MARKET_RECOMMEND="market_recommend",
+        MARKET_MINE_BANNER="market_mine_banner";
     static final String[] LEGACY_MARKET_RECOMMEND={"market_start_recommend","market_page_recommend","market_minicard_ads","market_detail_likes","market_detail_tools","market_home_banner"};
-    static final String[] KEYS={BROWSER_SPLASH,BROWSER_FEED,MARKET_SPLASH,MARKET_RECOMMEND};
+    static final String[] KEYS={BROWSER_SPLASH,BROWSER_FEED,MARKET_SPLASH,MARKET_RECOMMEND,MARKET_MINE_BANNER};
     static boolean mergedRecommendations(boolean hasUnified,boolean unified,boolean...legacy){
         if(hasUnified)return unified;
         for(boolean value:legacy)if(value)return true;
@@ -39,6 +40,6 @@ final class PromotionRules {
         new Call(Rules.MARKET,MARKET_RECOMMEND,"com.xiaomi.market.model.AdSwitch","isUpdateListRecommendSupported","boolean"),
         new Call(Rules.MARKET,MARKET_RECOMMEND,"com.xiaomi.market.ui.minicard.data.SuperMiniCardAppInfo","isAdEnable","boolean")
     };
-    static boolean belongs(String key,String pkg){return Rules.BROWSER.equals(pkg)?BROWSER_SPLASH.equals(key)||BROWSER_FEED.equals(key):Rules.MARKET.equals(pkg)&&(MARKET_SPLASH.equals(key)||MARKET_RECOMMEND.equals(key));}
+    static boolean belongs(String key,String pkg){return Rules.BROWSER.equals(pkg)?BROWSER_SPLASH.equals(key)||BROWSER_FEED.equals(key):Rules.MARKET.equals(pkg)&&(MARKET_SPLASH.equals(key)||MARKET_RECOMMEND.equals(key)||MARKET_MINE_BANNER.equals(key));}
     private PromotionRules(){}
 }

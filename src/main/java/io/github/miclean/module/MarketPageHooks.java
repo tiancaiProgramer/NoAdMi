@@ -10,6 +10,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 
 final class MarketPageHooks {
     static void install(ClassLoader loader,SharedPreferences prefs){
+        MarketNavigationHooks.install(loader, prefs);
         if(PromotionSettings.recommendations(prefs)){detail(loader);nativeDetail(loader);home(loader);}
     }
     private static void nativeDetail(ClassLoader loader){
