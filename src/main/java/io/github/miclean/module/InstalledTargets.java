@@ -18,6 +18,7 @@ final class InstalledTargets {
         for (String pkg : supported) {
             try {
                 PackageInfo info = packages.getPackageInfo(pkg, 0);
+                if (Rules.INSTALLER.equals(pkg) && !InstallerBuild.matches(info)) continue;
                 if (info.applicationInfo != null && info.applicationInfo.enabled
                         && (info.applicationInfo.flags & android.content.pm.ApplicationInfo.FLAG_INSTALLED) != 0)
                     installed.put(pkg, info);

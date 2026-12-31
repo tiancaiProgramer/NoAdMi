@@ -11,5 +11,5 @@ class SkipRuntimeRecovery(private val now: () -> Long) {
         healthySince = null
         return DELAYS.getOrNull(used)?.also { used++ }
     }
-    companion object { private val DELAYS = listOf(1000L, 3000L, 8000L) }
+    companion object { private val DELAYS = listOf(3000L, 5000L, 8000L) }
 }

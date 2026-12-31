@@ -41,7 +41,11 @@ public final class MainActivity extends Activity {
 
         int selected(SharedPreferences prefs) {
             int count = 0;
-            for (String key : keys) if (prefs.getBoolean(key, defaultValue)) count++;
+            for (String key : keys) {
+                boolean fallback = MarketHomeNav.autoCandidate(key)
+                        ? prefs.getBoolean(MarketHomeNav.AUTO,false) : defaultValue;
+                if (prefs.getBoolean(key, fallback)) count++;
+            }
             return count;
         }
 
@@ -62,8 +66,42 @@ public final class MainActivity extends Activity {
     private final SaveNoticeGate saveNotice = new SaveNoticeGate();
     private LinearLayout content;
     private NativeAdsPanel nativeAds;
+    private boolean openingInstaller;
     private SmartSkipPanel smartSkip;
     private SubscriptionActions subscriptionActions;
+    private LinearLayout skipContainer;
+    private boolean subscriptionFailed;
+    private void attachSkip() {
+        if (skipContainer == null) return;
+        skipContainer.removeAllViews();
+        if (subscriptionActions != null) {
+            smartSkip = new SmartSkipPanel(this, skipContainer, subscriptionActions);
+        } else {
+            TextView hint = new TextView(this);
+            hint.setText(subscriptionFailed ? "订阅读取失败，请重新打开 NoAdMi" : "正在读取订阅…");
+            skipContainer.addView(hint);
+        }
+    }
+    private void prepareSkip() {
+        Context app = getApplicationContext();
+        AppRulesPage.loader.execute(() -> {
+            try {
+                io.github.miclean.module.skip.SkipRepository.get(app);
+            } catch (RuntimeException unavailable) {
+                runOnUiThread(() -> {
+                    if (!isFinishing() && !isDestroyed()) { subscriptionFailed = true; attachSkip(); }
+                });
+                return;
+            }
+            runOnUiThread(() -> {
+                if (isFinishing() || isDestroyed()) return;
+                subscriptionActions = new SubscriptionActions(this,
+                    () -> { if (smartSkip != null) smartSkip.refresh(); },
+                    () -> { if (smartSkip != null) smartSkip.refresh(); });
+                attachSkip();
+            });
+        });
+    }
     private final List<Runnable> refreshers = new ArrayList<>();
     private final java.util.Map<View,Integer> foldLevels = new java.util.IdentityHashMap<>();
     private static final int INK = Color.rgb(36, 44, 40);
@@ -73,7 +111,7 @@ public final class MainActivity extends Activity {
     private final Runnable settingsListener = () -> runOnUiThread(() -> { if (!isFinishing()) render(); });
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
-        subscriptionActions=new SubscriptionActions(this,()->{if(smartSkip!=null)smartSkip.refresh();},()->{if(smartSkip!=null)smartSkip.refresh();});
+        prepareSkip();
         Settings.listen(settingsListener);
         installed = InstalledTargets.read(getPackageManager());
         available = OptionAvailability.read(getPackageManager(), installed);
@@ -99,6 +137,7 @@ public final class MainActivity extends Activity {
     @Override public void onResume() {
         super.onResume();
         if (reloadInstalledTargets() || frameworkReady != Settings.ready()) render();
+        refreshHomeNav();
         syncLauncherIconSwitch();
         if (nativeAds != null) nativeAds.refreshIfVisible();
         if (smartSkip != null) smartSkip.refresh();
@@ -179,6 +218,7 @@ public final class MainActivity extends Activity {
         aboutCard();
         for (Runnable refresh : refreshers) refresh.run();
         if (nativeAds != null) nativeAds.refreshIfVisible();
+        if (hasWindowFocus()) refreshHomeNav();
     }
 
     private void updateControl(LinearLayout parent) {
@@ -253,13 +293,24 @@ public final class MainActivity extends Activity {
         }
         if (hasAds) appAds(box, network);
         LinearLayout skip = fold(box, "smart_skip", "智能跳过", "GKD 格式订阅 · 无障碍自动执行", 0, 16, false);
-        smartSkip = new SmartSkipPanel(this, skip, subscriptionActions);
+        skipContainer = skip;
+        attachSkip();
     }
 
     private void appAds(LinearLayout box, boolean network) {
         LinearLayout ads = fold(box, "app_ads", "App 广告", "按应用管理广告与推广隐藏", 2, 16, false);
         bulkAdControl(ads, "广告隐藏总开关", "App 广告隐藏状态");
         label(ads, "总开关仅联动广告隐藏项，不改变底栏、官方广告设置或程序管理选项。", 12, MUTED, false);
+        if (installed.containsKey(Rules.INSTALLER)) {
+            LinearLayout installer = adCategory(ads, "ad_installer", "应用包管理组件", 2);
+            installedAppInfo(installer, Rules.INSTALLER, "");
+            addToggle(installer, "屏蔽安装器广告与推荐", Rules.INSTALLER_ADS, false);
+            addToggle(installer, "隐藏安装完成后的安全守护推荐", Rules.INSTALLER_TIP, false);
+            label(installer, "需勾选应用包管理组件作用域。仅隐藏推广内容，不修改安全守护设置。资源推荐的原始开关在「官方广告设置」中。", 12, MUTED, false);
+            label(installer, "安装器设置 · 在系统页面确认更改", 12, MUTED, false);
+            installerLink(installer, "应用安全验证", true);
+            installerLink(installer, "安全守护", false);
+        }
         if (installed.containsKey(Rules.HOME)) {
             LinearLayout homeAds = adCategory(ads, "ad_home", "米家", 2);
             installedAppInfo(homeAds, Rules.HOME, "");
@@ -288,6 +339,7 @@ public final class MainActivity extends Activity {
             addToggle(marketAds, "隐藏应用内推荐", PromotionRules.MARKET_RECOMMEND, false);
             if (available.marketBanner) addToggle(marketAds, "隐藏“我的”页横幅", PromotionRules.MARKET_MINE_BANNER, false);
             label(marketAds, "需勾选应用商店作用域。应用内推荐包含已适配的首页横幅、「我的」页「找你所爱」、首次／回流、下载／更新和详情页推荐。", 12, MUTED, false);
+            marketHomeNav(marketAds);
             if (!available.marketTabs.isEmpty()) {
                 LinearLayout tabs = fold(marketAds, "market_tabs", "底栏管理", "", 1, 14, false);
                 indentedHelp(tabs, "首页始终保留。广告开关不影响底栏。");
@@ -330,6 +382,40 @@ public final class MainActivity extends Activity {
         TextView heading = label(parent, title + " · " + count + " 项", 13, MUTED, true);
         heading.setTag("ad_heading:" + title);
         heading.setPadding(0, gap(16), 0, gap(4));
+    }
+
+    private void refreshHomeNav() {
+        PackageInfo app = installed.get(Rules.MARKET);
+        if (app == null || !frameworkReady || !uiPrefs.getBoolean("ad_market", false)) return;
+        MarketHomeBridge.query(this, uiPrefs, app.lastUpdateTime, () -> {
+            if (isFinishing() || isDestroyed() || installed.get(Rules.MARKET) == null) return;
+            int y = ((View)content.getParent()).getScrollY();
+            render();
+            View scroll = (View)content.getParent();
+            scroll.post(() -> scroll.scrollTo(0,y));
+        });
+    }
+
+    private void marketHomeNav(LinearLayout parent) {
+        long stamp = installed.get(Rules.MARKET).lastUpdateTime;
+        String snapshot = MarketHomeBridge.cached(uiPrefs,stamp);
+        Map<String,String> tabs = MarketHomeBridge.decode(snapshot);
+        if (snapshot != null && tabs.isEmpty() && !prefs.getBoolean(MarketHomeNav.ENABLED,false)) return;
+        Switch master = addToggle(parent, "精简首页导航栏", MarketHomeNav.ENABLED, false);
+        LinearLayout options = vertical();
+        parent.addView(options, new LinearLayout.LayoutParams(-1,-2));
+        refreshers.add(() -> options.setVisibility(master.isChecked() ? View.VISIBLE : View.GONE));
+        if (tabs.isEmpty()) {
+            indentedHelp(options,"请强行停止应用商店，打开商店首页后返回这里读取栏目。");
+            return;
+        }
+        indentedHelp(options, "勾选要隐藏的栏目。仅剩「推荐」页时，商店可能收起导航栏。关闭精简会保留选择。");
+        for (Map.Entry<String,String> tab : tabs.entrySet()) {
+            String id = tab.getKey();
+            directToggle(options, "隐藏“" + tab.getValue() + "”", MarketHomeNav.key(id), false);
+        }
+        directToggle(options,"自动隐藏新增栏目",MarketHomeNav.AUTO,false);
+        indentedHelp(options, "仅处理以后新增的栏目，分类和手动选择的栏目除外。修改后请强行停止并重开商店。");
     }
 
     private void programCard() {
@@ -466,6 +552,7 @@ public final class MainActivity extends Activity {
         header.setOnClickListener(v -> {
             uiPrefs.edit().putBoolean(id, !uiPrefs.getBoolean(id, initial)).apply();
             refresh.run();
+            if ("ad_market".equals(id)) refreshHomeNav();
             if (("advertising".equals(id) || "system_official".equals(id)) && nativeAds != null) nativeAds.refreshIfVisible();
         });
         refreshers.add(refresh);
@@ -611,6 +698,15 @@ public final class MainActivity extends Activity {
             if (updatingRuleToggles) return;
             SharedPreferences.Editor edit = prefs.edit();
             row.write(edit, checked);
+            if (MarketHomeNav.AUTO.equals(tag) && checked) {
+                // Snapshot the current choices before changing the default for future server tabs.
+                for (RuleToggle current : ruleToggles)
+                    if (within(current.view,parent)) {
+                        String key = current.keys[0];
+                        if (MarketHomeNav.autoCandidate(key) && !prefs.contains(key))
+                            current.write(edit,current.view.isChecked());
+                    }
+            }
             boolean saved = edit.commit();
             if (saved) Settings.backup(this);
             for (Runnable refresh : refreshers) refresh.run();
@@ -642,6 +738,39 @@ public final class MainActivity extends Activity {
         content.addView(box, lp);
         return box;
     }
+    private void installerLink(LinearLayout parent, String title, boolean verify) {
+        TextView link = label(parent, title + (verify ? "  ·  Root" : "") + "   ↗", 14, ORANGE, false);
+        link.setMinHeight(dp(48));
+        link.setContentDescription("打开" + title + "系统设置" + (verify ? "，需要 Root" : ""));
+        link.setOnClickListener(v -> {
+            if (openingInstaller) return;
+            if (!verify) {
+                try {
+                    int state = android.provider.Settings.Secure.getInt(getContentResolver(), "miui_safe_mode");
+                    String route = InstallerLinks.guardRoute(state);
+                    startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(route)).setPackage(Rules.INSTALLER));
+                } catch (Exception error) {
+                    Toast.makeText(this, "无法打开安全守护，请在安装器设置中查看", Toast.LENGTH_LONG).show();
+                }
+                return;
+            }
+            openingInstaller = true;
+            new Thread(() -> {
+                boolean ok;
+                try {
+                    ok = NativeAdController.root(getApplicationContext(), "installer", "open", null)
+                            .optBoolean("started", false);
+                } catch (Exception error) { ok = false; }
+                final boolean opened = ok;
+                runOnUiThread(() -> {
+                    openingInstaller = false;
+                    if (!opened && !isFinishing() && !isDestroyed())
+                        Toast.makeText(this, "无法打开应用安全验证，请检查 Root 授权及安装器版本", Toast.LENGTH_LONG).show();
+                });
+            }, "NoAdMi-installer-link").start();
+        });
+    }
+
     private TextView label(LinearLayout parent, String text, int size, int color, boolean bold) {
         TextView view = new TextView(this);
         view.setText(text);

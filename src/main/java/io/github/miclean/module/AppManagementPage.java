@@ -14,7 +14,38 @@ import io.github.miclean.module.skip.*;
 
 /** Installed-app management is independent of each subscription's declared-app list. */
 final class AppManagementPage implements AutoCloseable {
-    static final class State {String query="";int position,offset;}
+    static final class State {
+        String query=""; int position,offset;
+        // One-shot per details page. No background package inventory on app startup.
+        private java.util.concurrent.FutureTask<List<ManagedAppCatalog.App>> pending;
+        private long started;
+        synchronized void warm(android.content.Context context) {
+            if (pending != null && SystemClock.elapsedRealtime() - started < 15000) return;
+            clear();
+            android.content.Context app = context.getApplicationContext();
+            started = SystemClock.elapsedRealtime();
+            pending = new java.util.concurrent.FutureTask<>(() -> ManagedAppCatalog.load(app));
+            AppRulesPage.loader.execute(pending);
+        }
+        synchronized void clear() {
+            if (pending != null) pending.cancel(true);
+            pending = null;
+        }
+        List<ManagedAppCatalog.App> installed(Activity activity) throws InterruptedException {
+            java.util.concurrent.FutureTask<List<ManagedAppCatalog.App>> task;
+            synchronized (this) {
+                if (SystemClock.elapsedRealtime() - started >= 15000) clear();
+                task = pending;
+                pending = null;
+            }
+            if (task != null) {
+                task.run(); // Claim unstarted work rather than wait for the same pool.
+                try { return task.get(); }
+                catch (java.util.concurrent.ExecutionException | java.util.concurrent.CancellationException ignored) {}
+            }
+            return ManagedAppCatalog.load(activity);
+        }
+    }
     private final Activity activity;private final SkipRepository repository;private final State state;
     private final Consumer<ManagedAppCatalog.App> open;private final SharedPreferences prefs;
     private final Handler main=new Handler(Looper.getMainLooper());private final LatestToggleWrites writes;
@@ -42,7 +73,7 @@ final class AppManagementPage implements AutoCloseable {
     }
     private boolean alive(){return !closed&&!activity.isFinishing()&&!activity.isDestroyed();}
     private void load(){loadTask=AppRulesPage.loader.submit(()->{try{
-        List<ManagedAppCatalog.App> installed=ManagedAppCatalog.load(activity);List<SkipSource> sources=repository.getSources().list();
+        List<ManagedAppCatalog.App> installed=state.installed(activity);List<SkipSource> sources=repository.getSources().list();
         Map<String,Long> visits=repository.recentVisits(),triggers=repository.recentTriggers();List<AppRuleListModel.Entry> data=new ArrayList<>();Map<String,Integer> counts=new HashMap<>();
         for(ManagedAppCatalog.App app:installed){if(Thread.currentThread().isInterrupted())return;int specific=0,global=0;for(SkipManagedGroup group:SkipAppRules.groups(sources,app.id,app.code,app.version,app.system,app.launcher)){if(group.getGlobal())global++;else specific++;}counts.put(app.id,global);data.add(new AppRuleListModel.Entry(app.id,app.name,app.type,specific,visits.getOrDefault(app.id,0L),triggers.getOrDefault(app.id,0L)));}
         main.post(()->{if(!alive())return;long key=0;for(ManagedAppCatalog.App app:installed){apps.put(app.id,app);keys.put(key,app.id);ids.put(app.id,key++);}globals.putAll(counts);catalog=data;ready=true;filter(false);});

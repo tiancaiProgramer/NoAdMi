@@ -30,7 +30,11 @@ class SkipRuntimeClient(private val context: Context, private val onScene: (Skip
     private val received = Shizuku.OnBinderReceivedListener { main.post { if (!closed) { recovery.reset(); refresh() } } }
     private val died = Shizuku.OnBinderDeadListener { main.post { if (!closed) { unbind(); status = "Shizuku 已断开，等待服务恢复；使用无障碍输入" } } }
     private val permission = Shizuku.OnRequestPermissionResultListener { _, _ -> main.post { if (!closed) { recovery.reset(); refresh() } } }
-    private val retry = Runnable { if (!closed && selected) refresh() }
+    private var reconnectPending = false
+    private val retry = Runnable {
+        reconnectPending = false
+        if (!closed && selected) refresh()
+    }
     private val timeout = Runnable { if (!closed && selected && connection != null) failed(epoch, "Shizuku 增强连接超时") }
     init { Shizuku.addBinderReceivedListenerSticky(received); Shizuku.addBinderDeadListener(died); Shizuku.addRequestPermissionResultListener(permission) }
     fun enabled(value: Boolean) { main.post { if (!closed) { if (selected != value) recovery.reset(); selected = value; refresh() } } }
@@ -57,14 +61,17 @@ class SkipRuntimeClient(private val context: Context, private val onScene: (Skip
         val delay = recovery.failed()
         status = if (delay == null) "$reason，自动重连已暂停；请切换方式重试，使用无障碍输入"
             else "$reason，${delay / 1000}秒后自动重连；使用无障碍输入"
-        if (delay != null) main.postDelayed(retry, delay)
+        if (delay != null) {
+            reconnectPending = true
+            main.postDelayed(retry, delay)
+        }
     }
     private fun refresh() {
         if (closed) return
         if (!selected) { unbind(); status = ""; return }
         val granted = runCatching { Shizuku.pingBinder() && Shizuku.getVersion() >= 13 && Shizuku.checkSelfPermission() == PackageManager.PERMISSION_GRANTED }.getOrDefault(false)
         if (!granted) { unbind(); status = "Shizuku 未运行或未授权，使用无障碍输入"; return }
-        if (connection != null) return
+        if (connection != null || reconnectPending) return
         main.removeCallbacks(retry)
         val token = ++epoch
         val callback = object : Binder() {
@@ -92,6 +99,12 @@ class SkipRuntimeClient(private val context: Context, private val onScene: (Skip
     private fun connect(token: Long, service: IBinder, callback: IBinder) {
         if (closed || token != epoch) return
         if (binder === service) return
+        if (binder != null) {
+            // A replacement under the same connection must not inherit the old
+            // observer or generation. Rebind with a fresh token after cooldown.
+            failed(token, "Shizuku 增强进程已更换")
+            return
+        }
         binder = service
         val recipient = IBinder.DeathRecipient { main.post { failed(token, "Shizuku 增强进程已退出") } }
         death = recipient
@@ -117,9 +130,11 @@ class SkipRuntimeClient(private val context: Context, private val onScene: (Skip
     /** 0 means no input started, 1 accepted, 2 delivery uncertain; never double-tap on uncertainty. */
     fun touch(expected: SkipRuntimeScene, x: Float, y: Float, endX: Float, endY: Float, duration: Long): Int {
         val remote = binder ?: return 0
-        if (scene != expected || closed) return 0
+        if (scene != expected || closed) return -1
+        val token = epoch
         return try {
             io.read((duration + 4500).coerceAtMost(64500)) {
+                if (closed || token != epoch || scene != expected || binder !== remote) return@read -1
                 val data = Parcel.obtain(); val reply = Parcel.obtain()
                 try {
                     data.writeInterfaceToken(SkipRuntimeService.DESCRIPTOR); data.writeString(expected.app); data.writeString(expected.activity)
@@ -131,14 +146,22 @@ class SkipRuntimeClient(private val context: Context, private val onScene: (Skip
                     reply.readException(); reply.readInt().let { if (it == 0) -1 else it }
                 } finally { data.recycle(); reply.recycle() }
             }
-        } catch (_: Exception) { 2 }
+        } catch (e: Exception) {
+            // A lost reply cannot authorize a second click. Reconnect only this
+            // worker, never tear down a replacement that already succeeded.
+            if (e is DeadObjectException || !remote.isBinderAlive ||
+                (e is SkipReadFailure && e.reason == "native_timeout")) {
+                main.post { if (binder === remote) failed(token, "Shizuku 输入连接中断") }
+            }
+            2
+        }
     }
     private fun unbind() {
         epoch++
         val oldBinder = binder; val oldDeath = death
         binder = null; death = null; scene = null; acceptedGeneration = Long.MIN_VALUE
         if (oldBinder != null && oldDeath != null) runCatching { oldBinder.unlinkToDeath(oldDeath, 0) }
-        main.removeCallbacks(retry); main.removeCallbacks(timeout)
+        reconnectPending = false; main.removeCallbacks(retry); main.removeCallbacks(timeout)
         val request = args; val prior = connection; args = null; connection = null
         if (request != null) runCatching { Shizuku.unbindUserService(request, prior, true) }
     }

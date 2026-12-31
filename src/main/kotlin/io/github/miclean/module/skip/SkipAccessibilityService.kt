@@ -80,9 +80,14 @@ open class SkipAccessibilityService : AccessibilityService() {
     private var lastAttempt = 0L; private var revision = -1L
     private var indexedRules = emptyMap<String, List<IndexedValue<SkipRule>>>()
     private val candidateCache = SkipCandidateCache<List<SkipRule>>({ SystemClock.elapsedRealtime() })
+    private fun homePackage() = runCatching {
+        packageManager.resolveActivity(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME), 0)
+            ?.activityInfo?.packageName
+    }.getOrNull()
+    @Volatile private var launcherPackage: String? = null
     private val packageReceiver = object : android.content.BroadcastReceiver() {
         override fun onReceive(context: android.content.Context?, intent: Intent?) {
-            if (::worker.isInitialized) worker.post { candidateCache.invalidate(); requestCheck(0) }
+            if (::worker.isInitialized) worker.post { launcherPackage = homePackage(); candidateCache.invalidate(); requestCheck(0) }
         }
     }
     private var packageReceiverRegistered = false
@@ -110,18 +115,55 @@ open class SkipAccessibilityService : AccessibilityService() {
             consumeEvents(pending.subList(start, end)); start = end
         }
     }
+    private var pendingHomeEpoch = -1L
+    private val confirmHome = Runnable {
+        val home = launcherPackage ?: return@Runnable
+        if (!repository.enabled || !screenInteractive || pendingHomeEpoch != stateEpoch.get() ||
+            eventApp == home || repository.isWhitelisted(home)) return@Runnable
+        val root = try { currentRoot(100) } catch (_: Exception) { null }
+        val matches = try { root?.packageName?.toString() == home } finally { root?.recycle() }
+        if (matches && pendingHomeEpoch == stateEpoch.get()) {
+            stateEpoch.incrementAndGet()
+            activityTracker.app(home); eventApp = home; appChangeTime = SystemClock.elapsedRealtime()
+            repository.noteAppVisit(home); discardQueryEvents()
+            worker.post { requestCheck(0) }
+        }
+    }
     private fun consumeEvents(events: List<NodeEvent>) {
         if (events.isNotEmpty()) {
             val latest = events.last()
-            val root = if (latest.app == eventApp) null else try { currentRoot(100) } catch (_: Exception) { null }
-            val rootApp = root?.packageName?.toString()
-            val activeEvent = if (rootApp == latest.app || latest.app == eventApp) false else try {
-                nativeReader.read(100) { windows.any { it.isActive && it.id == latest.copy.windowId } }
-            } catch (_: Exception) { false }
-            val rightApp = if (latest.app == eventApp || activeEvent) latest.app else rootApp
-            root?.recycle()
-            if (rightApp == latest.app) {
+            val rightApp = latest.app
+            val blocked = SkipRuntimePolicy.protected(rightApp) || repository.isWhitelisted(rightApp)
+            val launcher = rightApp == launcherPackage
+            val same = eventApp == rightApp
+            if (blocked && same) {
+                events.forEach { it.copy.recycle() }
+                return
+            }
+            val accepted = SkipRuntimePolicy.acceptEvent(same, blocked, launcher, rootMatches = {
+                val root = try { currentRoot(100) } catch (_: Exception) { null }
+                try { root?.packageName?.toString() == rightApp } finally { root?.recycle() }
+            }, activeWindow = {
+                val id = latest.copy.windowId
+                try {
+                    nativeReader.read(100) {
+                        val snapshot = windows
+                        try { snapshot.any { it.isActive && it.id == id } }
+                        finally { snapshot.forEach { it.recycle() } }
+                    }
+                } catch (_: Exception) { false }
+            })
+            if (!accepted && launcher && !blocked) {
+                // A real return to Home can also precede the launcher root. Recheck
+                // once, and never let a delayed retry overwrite a newer transition.
+                val epoch = stateEpoch.get()
+                eventWorker.removeCallbacks(confirmHome)
+                pendingHomeEpoch = epoch
+                eventWorker.postDelayed(confirmHome, 120)
+            }
+            if (accepted) {
                 if (eventApp != rightApp) {
+                    stateEpoch.incrementAndGet()
                     repository.noteAppVisit(rightApp)
                     activityTracker.app(rightApp); appChangeTime = SystemClock.elapsedRealtime()
                     discardQueryEvents()
@@ -136,6 +178,12 @@ open class SkipAccessibilityService : AccessibilityService() {
                         stateEpoch.incrementAndGet()
                         android.util.Log.i("NoAdMiSkip", "scene app=${scene.app} activity=${scene.activity} generation=${scene.generation}")
                     }
+                }
+                if (blocked) {
+                    events.forEach { it.copy.recycle() }
+                    discardQueryEvents()
+                    worker.post { requestCheck(0) }
+                    return
                 }
                 synchronized(eventLock) {
                     queryEvents.addAll(events)
@@ -167,7 +215,7 @@ open class SkipAccessibilityService : AccessibilityService() {
             retryRules.filter { session.needsPoll(it) }.mapNotNull { session.delayRemaining(it) }
                 .filter { it > 0 }.minOrNull()?.let { requestCheck(it) }
         }
-        followup.request(time, repository.enabled && !gesturePending && (time - appChangeTime < 3000 ||
+        followup.request(time, repository.enabled && !gesturePending && !repository.isWhitelisted(eventApp) && !SkipRuntimePolicy.protected(eventApp) && (time - appChangeTime < 3000 ||
             time - lastTriggerTime < 3000 || retryRules.any { session.needsPoll(it) }))?.let { requestCheck(it) }
     }
     private fun updateRuntime() {
@@ -177,6 +225,17 @@ open class SkipAccessibilityService : AccessibilityService() {
         if (!::eventWorker.isInitialized) return
         eventWorker.post {
             if (!repository.enabled || repository.preferences.getString("access_method", "root") != "shizuku") return@post
+            if (runtime?.scene != next) return@post
+            if (next.app == launcherPackage && next.app != eventApp && !repository.isWhitelisted(next.app)) {
+                val root = try { currentRoot(100) } catch (_: Exception) { null }
+                val confirmed = try { root?.packageName?.toString() == next.app } finally { root?.recycle() }
+                if (!confirmed) {
+                    pendingHomeEpoch = stateEpoch.get()
+                    eventWorker.removeCallbacks(confirmHome)
+                    eventWorker.postDelayed(confirmHome, 120)
+                    return@post
+                }
+            }
             if (eventApp != next.app) repository.noteAppVisit(next.app)
             val scene = activityTracker.task(next.app, next.activity)
             eventApp = next.app; appChangeTime = SystemClock.elapsedRealtime(); stateEpoch.incrementAndGet()
@@ -221,6 +280,7 @@ open class SkipAccessibilityService : AccessibilityService() {
             packageReceiverRegistered = true
         }
         candidateCache.invalidate()
+        eventWorker.post { launcherPackage = homePackage() }
         runtime?.close(); runtime = SkipRuntimeClient(this, ::taskScene); updateRuntime()
         connectionChanged(this, true)
         addAliveView()
@@ -267,7 +327,9 @@ open class SkipAccessibilityService : AccessibilityService() {
         try {
             // GKD uses the latest event node only when events describe the same
             // source; mixed events fall back to the active-window root.
-            if (events.any { !it.same(events.last()) }) return null
+            val target = events.last().app
+            if (target != eventApp || repository.isWhitelisted(target) || SkipRuntimePolicy.protected(target) ||
+                events.any { !it.same(events.last()) }) return null
             val latest = events.last().copy.source ?: return null
             if (events.size > 1) {
                 val previous = events[events.size - 2].copy.source
@@ -293,6 +355,7 @@ open class SkipAccessibilityService : AccessibilityService() {
             eventApp = app; activityTracker.app(app); appChangeTime = SystemClock.elapsedRealtime()
         }
         if (repository.isWhitelisted(app) || SkipRuntimePolicy.protected(app)) {
+            followup.clear()
             session.transition(app, null, emptyList(), activityTracker.current.generation); retryRules = emptyList(); discardQueryEvents(); return
         }
         if (revision != repository.sources.revision) {
@@ -339,7 +402,7 @@ open class SkipAccessibilityService : AccessibilityService() {
         }
         if (start.packageName?.toString() != app || stateEpoch.get() != epoch) {
             val rightApp = start.packageName?.toString().orEmpty(); start.recycle()
-            if (rightApp.isNotEmpty() && rightApp != app) {
+            if (rightApp.isNotEmpty() && rightApp != app && eventApp == app && stateEpoch.get() == epoch) {
                 eventApp = rightApp; activityTracker.app(rightApp); appChangeTime = SystemClock.elapsedRealtime()
             }
             return

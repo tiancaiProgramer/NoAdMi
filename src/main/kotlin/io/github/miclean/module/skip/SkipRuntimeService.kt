@@ -135,7 +135,13 @@ class SkipRuntimeService(private val context: Context) : Binder() {
             val accepted = send(android.view.MotionEvent.ACTION_DOWN, x, y)
             if (!accepted) { send(android.view.MotionEvent.ACTION_UP, x, y); 2 }
             else {
-                if (duration > 0) {
+                if (duration == 0L) {
+                    // Zero on the wire means a normal tap (including the command fallback).
+                    // Keep DOWN held for the platform tap interval, without synthetic MOVEs.
+                    val remaining = android.view.ViewConfiguration.getTapTimeout().toLong() -
+                        (SystemClock.uptimeMillis() - down)
+                    if (remaining > 0) Thread.sleep(remaining)
+                } else {
                     var elapsed = 0L
                     while (elapsed < duration) {
                         Thread.sleep(minOf(16L, duration - elapsed)); elapsed = (SystemClock.uptimeMillis() - down).coerceAtMost(duration)

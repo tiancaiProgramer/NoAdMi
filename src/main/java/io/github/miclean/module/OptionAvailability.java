@@ -138,7 +138,7 @@ final class OptionAvailability {
 
     static boolean hasAds(Set<String> packages, boolean network) {
         for (String pkg : Arrays.asList(Rules.HOME, Rules.HEALTH, Rules.HEALTH_PLAY, Rules.BROWSER,
-                Rules.MARKET, Rules.SECURITY_ADD))
+                Rules.MARKET, Rules.SECURITY_ADD, Rules.INSTALLER))
             if (packages.contains(pkg)) return true;
         return network && packages.contains(Rules.SECURITY_CENTER);
     }

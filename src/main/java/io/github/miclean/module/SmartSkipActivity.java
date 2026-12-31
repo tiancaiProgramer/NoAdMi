@@ -61,7 +61,12 @@ public final class SmartSkipActivity extends Activity {
         progress=text(root,"",12,ORANGE,false);refreshProgress();
         body=vertical();body.setPadding(dp(16),dp(9),dp(16),dp(9));GradientDrawable bg=new GradientDrawable();bg.setColor(Color.WHITE);bg.setCornerRadius(dp(16));body.setBackground(bg);root.addView(body);
     }
+    @Override protected void onStop(){
+        managedState.clear();
+        super.onStop();
+    }
     private void sources(){
+        managedState.warm(this);
         start("详情与规则","点击订阅卡片展开详情与规则，再次点击收起。");body.setTag("skip_source_details");
         TextView appManager=DialogUi.choice(body,"应用管理  ›\n已安装应用 · 跨订阅规则 · 全局白名单",()->navigate(this::managedApps));appManager.setTag("app_management_card");
         android.text.SpannableString caption=new android.text.SpannableString(appManager.getText());int subtitle=caption.toString().indexOf('\n');caption.setSpan(new android.text.style.StyleSpan(Typeface.BOLD),0,subtitle,0);caption.setSpan(new android.text.style.AbsoluteSizeSpan(12,true),subtitle+1,caption.length(),0);appManager.setText(caption);

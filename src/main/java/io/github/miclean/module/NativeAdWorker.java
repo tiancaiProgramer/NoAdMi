@@ -25,8 +25,9 @@ public final class NativeAdWorker {
             if (!action.equals("read") && !action.equals("write") && !action.equals("restore") && !action.equals("wake") && !action.equals("open"))
                 throw new IllegalArgumentException("不支持的操作");
             boolean query=action.equals("read")||action.equals("wake")||action.equals("open");
-            if ((action.equals("wake")||action.equals("open")) && !"account".equals(args[0]))
-                throw new IllegalArgumentException("未知账号操作");
+            boolean openInstaller = "installer".equals(args[0]) && "open".equals(action);
+            if ((action.equals("wake")||action.equals("open")) && !"account".equals(args[0]) && !openInstaller)
+                throw new IllegalArgumentException("未知的页面操作");
             if (query != (args.length == 2)) throw new IllegalArgumentException("参数错误");
             List<NativeAdRules.Entry> entries;
             NativeAdRules.Entry selected = null;
@@ -60,11 +61,29 @@ public final class NativeAdWorker {
             if (!command("am", "get-current-user").trim().equals("0"))
                 throw new IllegalStateException("当前仅支持机主用户空间");
             NativeAdRules.Entry first = entries.get(0);
+            if (Rules.INSTALLER.equals(first.pkg) &&
+                    !InstallerBuild.matches(system.getPackageManager().getPackageInfo(first.pkg, 0)))
+                throw new IllegalStateException("安装器构建未匹配，保留原设置");
             int flags = first.kind == NativeAdRules.MMKV ? Context.CONTEXT_INCLUDE_CODE | Context.CONTEXT_IGNORE_SECURITY : 0;
             Context target = system.createPackageContext(first.pkg, flags);
             // Weather's FBE preference wrapper explicitly uses device-protected storage on API 26+.
             if (first.group.equals("weather")) target = target.createDeviceProtectedStorageContext();
             if (!target.getApplicationInfo().enabled) throw new IllegalStateException("应用已停用");
+            if (openInstaller) {
+                // Like the installer itself, pass the current value, never a requested change.
+                File xml = new File(target.getDataDir(), "shared_prefs/common.xml");
+                if (!Rules.INSTALLER.equals(first.pkg) || !xml.isFile() || !xml.canRead()
+                        || new File(xml.getPath() + ".bak").exists())
+                    throw new IllegalStateException("无法读取安装器当前设置");
+                SharedPreferences current = target.getSharedPreferences(first.file, Context.MODE_PRIVATE);
+                if (current.getAll().isEmpty()) throw new IllegalStateException("安装器配置为空");
+                String result = command(InstallerLinks.verifyPage(current.getBoolean("secure_verify_enable", true)));
+                if (!result.contains("Status: ok") || result.contains("Error") || result.contains("Exception"))
+                    throw new IllegalStateException("无法打开应用安全验证");
+                System.out.println("NOADMI_NATIVE=" + new JSONObject().put("started",true));
+                System.exit(0);
+                return;
+            }
             if (action.equals("wake") || action.equals("open")) {
                 String component=action.equals("wake")
                     ? "com.xiaomi.account.authenticator.XmAuthenticationService"
@@ -88,7 +107,14 @@ public final class NativeAdWorker {
                 if (selected != null) {
                     schema(target, selected);
                     // The stopped host cannot overwrite the fresh persisted preferences.
-                    command("am", "force-stop", "--user", "0", first.pkg);
+                    if (Rules.INSTALLER.equals(first.pkg)) {
+                        // Evict cached processes only. Never force-stop an active installation.
+                        command("am", "kill", "--user", "0", first.pkg);
+                        Thread.sleep(300);
+                        java.lang.Process pid = new ProcessBuilder("/system/bin/pidof", first.pkg).start();
+                        if (!pid.waitFor(3,TimeUnit.SECONDS) || pid.exitValue()!=1)
+                            throw new IllegalStateException("安装器正在使用，请稍后重试");
+                    } else command("am", "force-stop", "--user", "0", first.pkg);
                 }
                 ClassLoader loader = target.getClassLoader();
                 int uid = target.getApplicationInfo().uid;
@@ -155,6 +181,10 @@ public final class NativeAdWorker {
     }
 
     private static boolean enabled(SharedPreferences prefs, NativeAdRules.Entry e) {
+        if (Rules.INSTALLER.equals(e.pkg) && !prefs.contains(e.keys[0])) {
+            try { return !"fr_orange".equals(command("getprop","ro.miui.customized.region").trim()); }
+            catch (Exception error) { throw new IllegalStateException("无法确认资源推荐默认值"); }
+        }
         boolean result = true;
         for (String key : e.keys) result &= prefs.getBoolean(key, true);
         return result;

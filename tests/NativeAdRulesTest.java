@@ -6,7 +6,10 @@ import java.util.Set;
 public final class NativeAdRulesTest {
     static int count;
     public static void main(String[] args) {
-        check(NativeAdRules.ENTRIES.length == 11);
+        check(NativeAdRules.ENTRIES.length == 12);
+        NativeAdRules.Entry installer=NativeAdRules.find("installer_content");
+        check(installer.pkg.equals(Rules.INSTALLER) && installer.file.equals("common"));
+        check(installer.keys.length==1 && installer.keys[0].equals("ads_enable"));
         Set<String> ids = new HashSet<>();
         for (NativeAdRules.Entry e : NativeAdRules.ENTRIES) {
             check(ids.add(e.id));
@@ -40,8 +43,8 @@ public final class NativeAdRulesTest {
         java.util.List<NativeAdRules.Entry> available = NativeAdRules.forInstalled(installed);
         check(available.size() == 3);
         for (NativeAdRules.Entry entry : available) check(installed.contains(entry.pkg));
-        check(NativeAdRules.groups().size() == 8);
-        check(NativeAdRules.backgroundWriteCount() == 11);
+        check(NativeAdRules.groups().size() == 9);
+        check(NativeAdRules.backgroundWriteCount() == 12);
         for (NativeAdRules.Entry entry : NativeAdRules.ENTRIES)
             check(NativeAdRules.supportsBackgroundWrite(entry));
         for (int bits = 0; bits < 256; bits++) {

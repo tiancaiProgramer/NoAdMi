@@ -17,6 +17,10 @@ fun main() {
     check(timedOut)
     // A stale window callback must not prevent a fresh window query succeeding.
     check(reader.read { 42 } == 42)
+    // The second slot must remain reusable even just after a fast result.
+    repeat(2000) { i -> check(reader.read { i } == i) }
+    check(runCatching { reader.read<Unit> { error("expected") } }.isFailure)
+    check(reader.read { true })
     release.countDown(); check(discarded.await(2, TimeUnit.SECONDS))
     reader.close()
 

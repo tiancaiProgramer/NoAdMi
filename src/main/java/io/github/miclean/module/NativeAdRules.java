@@ -18,6 +18,8 @@ final class NativeAdRules {
         }
     }
     static final Entry[] ENTRIES = {
+        new Entry("installer_content", "installer", Rules.INSTALLER, "应用包管理组件 · 资源推荐", "common",
+            "settings", "pref_key_open_ads", PREFS, "ads_enable"),
         new Entry("system_tools", "account", "com.xiaomi.account", "系统工具广告", "",
             "account_settings_system_ad_preference", "pref_system_ad_checkbox", ACCOUNT, "passport_ad_status"),
         new Entry("system_personal", "system", "com.android.settings", "系统 · 个性化广告推荐", "",

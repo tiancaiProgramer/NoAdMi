@@ -1,14 +1,17 @@
 <?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="io.github.miclean.module" android:versionCode="114" android:versionName="0.12.29-preview">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="io.github.miclean.module" android:versionCode="119" android:versionName="0.12.32-r2-installer-preview">
     <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="35" />
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="moe.shizuku.manager.permission.API_V23" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES" />
+    <permission android:name="io.github.miclean.module.permission.READ_MARKET_HOME" android:protectionLevel="signature" />
+    <uses-permission android:name="io.github.miclean.module.permission.READ_MARKET_HOME" />
     <permission android:name="io.github.miclean.module.permission.ACCOUNT_AD_CONTROL" android:protectionLevel="signature" />
     <uses-permission android:name="io.github.miclean.module.permission.ACCOUNT_AD_CONTROL" />
     <queries>
+        <package android:name="com.miui.packageinstaller" />
         <package android:name="com.mi.health" />
         <package android:name="com.xiaomi.wearable" />
         <package android:name="com.xiaomi.smarthome" />
