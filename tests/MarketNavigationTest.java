@@ -31,6 +31,16 @@ public final class MarketNavigationTest {
         check(PromotionRules.belongs(PromotionRules.MARKET_MINE_BANNER,Rules.MARKET));
         List<?> allHidden=raw.subList(1,4);
         check(MarketNavigationHooks.retained(allHidden,Item.class,EnumSet.allOf(MarketTab.class))==allHidden);
+        String feed="native_market_myFavorite";
+        check(MarketNavigationHooks.recommendationsOnly(Collections.singletonList(feed)));
+        check(!MarketNavigationHooks.recommendationsOnly(null));
+        check(!MarketNavigationHooks.recommendationsOnly(feed));
+        check(!MarketNavigationHooks.recommendationsOnly(Collections.emptyList()));
+        check(!MarketNavigationHooks.recommendationsOnly(Arrays.asList(feed,"tools")));
+        check(!MarketNavigationHooks.recommendationsOnly(Arrays.asList("install_history",feed)));
+        check(!MarketNavigationHooks.recommendationsOnly(Collections.singletonList("native_market_mine")));
+        check(!MarketNavigationHooks.recommendationsOnly(Collections.singletonList("native_market_myFavorite2")));
+        check(!MarketNavigationHooks.recommendationsOnly(Collections.singletonList("找你所爱")));
         Map<String,Object> data=new LinkedHashMap<>();
         data.put("manager",home);data.put("banner",new Banner());data.put("tools",other);
         Map<?,?> filtered=MarketNavigationHooks.withoutBanner(Collections.unmodifiableMap(data),Banner.class);

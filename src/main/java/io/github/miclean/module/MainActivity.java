@@ -287,7 +287,7 @@ public final class MainActivity extends Activity {
             addToggle(marketAds, "隐藏开屏广告", PromotionRules.MARKET_SPLASH, false);
             addToggle(marketAds, "隐藏应用内推荐", PromotionRules.MARKET_RECOMMEND, false);
             if (available.marketBanner) addToggle(marketAds, "隐藏“我的”页横幅", PromotionRules.MARKET_MINE_BANNER, false);
-            label(marketAds, "需勾选应用商店作用域。应用内推荐包含已适配的首页横幅、首次／回流、下载／更新、详情小卡及同类推荐。", 12, MUTED, false);
+            label(marketAds, "需勾选应用商店作用域。应用内推荐包含已适配的首页横幅、「我的」页「找你所爱」、首次／回流、下载／更新和详情页推荐。", 12, MUTED, false);
             if (!available.marketTabs.isEmpty()) {
                 LinearLayout tabs = fold(marketAds, "market_tabs", "底栏管理", "", 1, 14, false);
                 indentedHelp(tabs, "首页始终保留。广告开关不影响底栏。");

@@ -29,6 +29,63 @@ final class MarketNavigationHooks {
         }
     }
 
+    // The Mine page has its own nested pager. Never collapse a pager shared with other tabs.
+    static boolean recommendationsOnly(Object tags) {
+        if (!(tags instanceof List)) return false;
+        List<?> items = (List<?>)tags;
+        return items.size() == 1 && "native_market_myFavorite".equals(items.get(0));
+    }
+
+    static void mineRecommendations(ClassLoader loader) {
+        try {
+            Class<?> page = Reflect.findClassIfExists(ROOT + "h52native.pages.NativeMinePagerFragment", loader);
+            if (page == null) return;
+            Class<?> parent = Reflect.findClass(ROOT + "ui.PagerWebFragment", loader);
+            if (!parent.isAssignableFrom(page)) return;
+            Field info = field(parent, "pagerTabsInfo");
+            Method tags = info.getType().getMethod("getTags");
+            Field pager = field(parent, "pager");
+            Field header = field(parent, "basePagerTabContainer");
+            if (!List.class.isAssignableFrom(tags.getReturnType())
+                    || !View.class.isAssignableFrom(pager.getType())
+                    || !View.class.isAssignableFrom(header.getType())) return;
+            MethodHook hide = new MethodHook() {
+                private final Map<View,Integer> previous = new WeakHashMap<>();
+                private final AtomicBoolean logged = new AtomicBoolean();
+                private void update(View view, boolean hide) {
+                    if (view == null) return;
+                    if (hide) {
+                        if (view.getVisibility() == View.GONE) return;
+                        previous.putIfAbsent(view, view.getVisibility());
+                        view.setVisibility(View.GONE);
+                    } else {
+                        Integer saved = previous.remove(view);
+                        if (saved != null && view.getVisibility() == View.GONE) view.setVisibility(saved);
+                    }
+                }
+                @Override protected void afterHookedMethod(Param p) throws Throwable {
+                    if (p.hasThrowable()) return;
+                    Object tabs = info.get(p.thisObject);
+                    boolean only = tabs != null && recommendationsOnly(tags.invoke(tabs));
+                    View list = (View)pager.get(p.thisObject);
+                    update(list, only);
+                    update((View)header.get(p.thisObject), only);
+                    if (only && list != null && logged.compareAndSet(false, true))
+                        HookEntry.report("hit market.mine.recommendations");
+                }
+            };
+            HookRuntime.hookMethod(page.getDeclaredMethod("onActivityCreated", android.os.Bundle.class), hide);
+            HookEntry.report("installed market.mine.recommendations");
+            // Re-evaluate after returning from another tab or rotating the tablet.
+            try { HookRuntime.hookMethod(page.getDeclaredMethod("onResumeAndSelectChange", boolean.class, boolean.class), hide); }
+            catch (NoSuchMethodException ignored) {}
+            try { HookRuntime.hookMethod(page.getDeclaredMethod("onConfigurationChanged", android.content.res.Configuration.class), hide); }
+            catch (NoSuchMethodException ignored) {}
+        } catch (Throwable error) {
+            HookEntry.report("skip market.mine.recommendations " + error.getClass().getSimpleName());
+        }
+    }
+
     private static void tabs(ClassLoader loader, Set<MarketTab> hidden) throws Exception {
         Class<?> config = Reflect.findClass(ROOT + "model.PageConfig", loader);
         Class<?> tab = Reflect.findClass(ROOT + "model.TabInfo", loader);
