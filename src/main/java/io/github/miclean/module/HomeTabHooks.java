@@ -13,13 +13,24 @@ import java.util.concurrent.atomic.AtomicBoolean;
 public final class HomeTabHooks {
     private HomeTabHooks() {}
 
-    public static void install(ClassLoader loader, final Set<String> hidden, boolean play1110) {
+    public static void install(ClassLoader loader, final Set<String> hidden, boolean play1110, boolean play108) {
         try {
             Class<?> indicatorClass = Reflect.findClass(
                 "com.xiaomi.smarthome.newui.buttomtab.TabPageIndicatorNew", loader);
             Method refresh;
             String descriptorField;
-            try {
+            if (play108) {
+                // 10.8.825 stores the descriptor in the pager's navigator, not every child view.
+                Class<?> descriptor = Reflect.findClass("_m_j.nx3", loader);
+                Class<?> navigator = Reflect.findClass("com.xiaomi.smarthome.tab.TabNavigator", loader);
+                Class<?> tabId = Reflect.findClass("com.xiaomi.smarthome.tab.TabId", loader);
+                if (!tabId.isEnum() || descriptor.getDeclaredField("OooO00o").getType() != tabId
+                        || navigator.getDeclaredMethod("OooO00o", int.class).getReturnType() != descriptor
+                        || Reflect.findClass("_m_j.if5", loader).getDeclaredField("OooO0o0").getType() != navigator)
+                    throw new NoSuchMethodException("Play navigator shape");
+                refresh = indicatorClass.getDeclaredMethod("OooO00o");
+                descriptorField = null;
+            } else try {
                 refresh = indicatorClass.getDeclaredMethod("notifyDataSetChanged");
                 descriptorField = "tab";
             } catch (NoSuchMethodException ignored) {
@@ -43,9 +54,17 @@ public final class HomeTabHooks {
                         if (p.hasThrowable() || !(p.thisObject instanceof ViewGroup)) return;
                         try {
                             ViewGroup indicator = (ViewGroup) p.thisObject;
+                            if (indicator.getChildCount() == 0) return;
+                            Object navigator = null;
+                            if (play108) {
+                                Object pager = Reflect.getObjectField(indicator, "OooOooO");
+                                Object adapter = Reflect.callMethod(pager, "getAdapter");
+                                navigator = Reflect.getObjectField(adapter, "OooO0o0");
+                            }
                             List<String> original = new ArrayList<>();
                             for (int i = 0; i < indicator.getChildCount(); i++) {
-                                Object descriptor = Reflect.getObjectField(indicator.getChildAt(i), field);
+                                Object descriptor = play108 ? Reflect.callMethod(navigator, "OooO00o", i)
+                                        : Reflect.getObjectField(indicator.getChildAt(i), field);
                                 original.add(id(descriptor));
                             }
                             if (original.isEmpty()) return;

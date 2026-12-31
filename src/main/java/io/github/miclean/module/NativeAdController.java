@@ -21,7 +21,12 @@ final class NativeAdController {
             + " app_process /system/bin " + NativeAdWorker.class.getName() + " " + id + " " + action
             + (value == null ? "" : " " + value);
         // Leave the caller's per-app data mount view only in this authorized Root helper.
-        java.lang.Process process = new ProcessBuilder("su", "-M", "-c", command).redirectErrorStream(true).start();
+        java.lang.Process process;
+        try {
+            process = new ProcessBuilder("su", "-M", "-c", command).redirectErrorStream(true).start();
+        } catch (java.io.IOException unavailable) {
+            throw new IllegalStateException("无法启动 su，请检查 NoAdMi 的 Root 授权后刷新", unavailable);
+        }
         ByteArrayOutputStream output = new ByteArrayOutputStream();
         Thread reader = new Thread(() -> {
             try { byte[] buffer = new byte[2048]; int count;

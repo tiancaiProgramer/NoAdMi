@@ -238,7 +238,10 @@ public final class MainActivity extends Activity {
 
     private void advertisingCard() {
         List<NativeAdRules.Entry> officialEntries = available.official(installed.keySet());
-        boolean hasAds = OptionAvailability.hasAds(installed.keySet());
+        boolean network = OptionAvailability.networkAvailable(
+                getPackageManager().hasSystemFeature(PackageManager.FEATURE_TELEPHONY),
+                getResources().getConfiguration().smallestScreenWidthDp >= 600);
+        boolean hasAds = OptionAvailability.hasAds(installed.keySet(), network);
         String caption = (officialEntries.isEmpty() ? "" : "官方广告设置 · ")
                 + (hasAds ? "App 广告 · " : "") + "智能跳过";
         LinearLayout box = fold(card(), "advertising", "广告管理", caption, 0, 21, true);
@@ -248,12 +251,12 @@ public final class MainActivity extends Activity {
                     "独立操作原应用的 " + officialEntries.size() + " 项真实开关", 0, 16, false);
             nativeAds = new NativeAdsPanel(this, official, this::savedNotice, officialEntries);
         }
-        if (hasAds) appAds(box);
+        if (hasAds) appAds(box, network);
         LinearLayout skip = fold(box, "smart_skip", "智能跳过", "GKD 格式订阅 · 无障碍自动执行", 0, 16, false);
         smartSkip = new SmartSkipPanel(this, skip, subscriptionActions);
     }
 
-    private void appAds(LinearLayout box) {
+    private void appAds(LinearLayout box, boolean network) {
         LinearLayout ads = fold(box, "app_ads", "App 广告", "按应用管理广告与推广隐藏", 2, 16, false);
         bulkAdControl(ads, "广告隐藏总开关", "App 广告隐藏状态");
         label(ads, "总开关仅联动广告隐藏项，不改变底栏、官方广告设置或程序管理选项。", 12, MUTED, false);
@@ -299,7 +302,7 @@ public final class MainActivity extends Activity {
             addToggle(browserAds, "过滤信息流广告卡片", PromotionRules.BROWSER_FEED, false);
             label(browserAds, "需勾选浏览器作用域；仅处理浏览器自身推广，保留普通信息流内容，网页内广告不在此范围。", 12, MUTED, false);
         }
-        if (installed.containsKey(Rules.SECURITY_CENTER)) {
+        if (network && installed.containsKey(Rules.SECURITY_CENTER)) {
             LinearLayout networkAds = adCategory(ads, "ad_network", "网络助手（手机管家）", 2);
             installedAppInfo(networkAds, Rules.SECURITY_CENTER, "");
             addToggle(networkAds, "隐藏充值入口", "network_recharge", false,

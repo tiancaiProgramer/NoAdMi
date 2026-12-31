@@ -1,6 +1,10 @@
 # NoAdMi
 
-> **当前预发布：[0.12.27-preview / code112](https://github.com/tiancaiProgramer/NoAdMi/releases/tag/v0.12.27-preview)。** 新增应用商店底栏管理和“我的”页横幅隐藏，按本机应用和可用选项显示设置。横幅实效、服务器动态底栏等见[待测试清单](PENDING_TESTS.md)。
+**[当前预发布 0.12.28-preview / code113](https://github.com/tiancaiProgramer/NoAdMi/releases/tag/v0.12.28-preview)** 支持 Y700 平板 HyperOS 3 移植版。米家 Play 版 10.8.825 的开屏、底栏和「我的」横幅已实测，11 项官方广告设置通过一键关闭、回读和恢复测试。
+
+**Y700 尚无真实广告样本验证的项目** 包括应用商店「我的」轮播、浏览器信息流、游戏助手推荐卡片、网页推广及迅游新人弹窗。相关开关均保留。详见[待测试清单](PENDING_TESTS.md)和[更新记录](CHANGELOG.md)。
+
+> **历史预发布：[0.12.27-preview / code112](https://github.com/tiancaiProgramer/NoAdMi/releases/tag/v0.12.27-preview)。** 新增应用商店底栏管理和“我的”页横幅隐藏，按本机应用和可用选项显示设置。横幅实效、服务器动态底栏等见[待测试清单](PENDING_TESTS.md)。
 
 > **历史预发布：[0.12.22-preview / code107](https://github.com/tiancaiProgramer/NoAdMi/releases/tag/v0.12.22-preview)。** 按本机已安装应用显示设置，网络助手合并充值与套餐推广开关。
 

@@ -85,13 +85,14 @@ public final class HookEntry extends XposedModule {
                 prefs.getBoolean(Rules.HEALTH_SPORT_BANNER_SWITCH, true), hiddenMineEntries);
         }
         if (Rules.HOME.equals(pkg)) {
-            if (prefs.getBoolean(Rules.HOME_REGION_SWITCH, false)) RegionHooks.home(loader);
+            final boolean play108 = Rules.legacyPlayHome(info.versionName, info.versionCode);
+            if (!play108 && prefs.getBoolean(Rules.HOME_REGION_SWITCH, false)) RegionHooks.home(loader);
             final boolean play1110 = info.versionCode == 11100702 && "11.10.702".equals(info.versionName);
             final boolean splash = prefs.getBoolean(Rules.HOME_SWITCH, true);
             final boolean banners = prefs.getBoolean(Rules.HOME_BANNER_SWITCH, true);
             // Preserve all other shared preferences. This particular file controls opening ads.
             try {
-                Method m = homeMethod(loader, play1110
+                Method m = homeMethod(loader, play108 ? new String[][]{{"_m_j.a79", "OooO00o"}} : play1110
                     ? new String[][]{{"_m_j.kwd", "OooOooo"}}
                     : new String[][]{{"_m_j.uf1", "OoooOOO"},
                     {"_m_j.l22", "OooOooo"}, {"_m_j.sse", "OooOOoo"}}, boolean.class, true,
@@ -114,7 +115,7 @@ public final class HookEntry extends XposedModule {
             } catch (Throwable e) {
                 report("skip home.splash.preference: " + e.getClass().getSimpleName());
             }
-            if (banners) homeBannerList(loader, play1110);
+            if (banners) homeBannerList(loader, play1110, play108);
             boolean independent = prefs.getBoolean(Rules.HOME_INDEPENDENT_OPTIONS, false);
             {
                 java.util.Set<String> hidden = new java.util.HashSet<>();
@@ -122,7 +123,7 @@ public final class HookEntry extends XposedModule {
                     if (Rules.effectiveHomeOption(independent, prefs.getBoolean(Rules.HOME_TABS_ENABLED, true),
                             prefs.getBoolean(Rules.tabKey(id), Rules.productTab(id)))) hidden.add(id);
                 }
-                if (!hidden.isEmpty()) HomeTabHooks.install(loader, hidden, play1110);
+                if (!hidden.isEmpty()) HomeTabHooks.install(loader, hidden, play1110, play108);
             }
             {
                 java.util.Set<Integer> hidden = new java.util.HashSet<>();
@@ -209,11 +210,16 @@ public final class HookEntry extends XposedModule {
         }
     }
 
-    private static void homeBannerList(ClassLoader loader, boolean play1110) {
+    private static void homeBannerList(ClassLoader loader, boolean play1110, boolean play108) {
         try {
             Method method;
             int list;
-            try { method = homeMethod(loader, play1110
+            if (play108) {
+                method = homeMethod(loader, new String[][]{
+                    {"com.xiaomi.smarthome.miio.page.SettingMainPageV2", "Oooo0"}},
+                    void.class, false, android.view.View.class, java.util.List.class, boolean.class);
+                list = 1;
+            } else try { method = homeMethod(loader, play1110
                 ? new String[][]{{"com.xiaomi.smarthome.miio.page.SettingMainPageV2", "Oooo0o0"}}
                 : new String[][]{
                 {"com.xiaomi.smarthome.miio.page.SettingMainPageV2", "Oooo000"},

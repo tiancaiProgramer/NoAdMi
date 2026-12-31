@@ -38,6 +38,9 @@ public final class Rules {
         }
     }
     public static final TestedApp[] TESTED_APPS = {
+        new TestedApp("应用商店（平板开屏、首页横幅与导航）", MARKET, "8.23.0", 8002500L, 113, "0.12.28"),
+        new TestedApp("米家（Play 版开屏与底栏）", HOME, "10.8.825", 81980L, 113, "0.12.28"),
+        new TestedApp("浏览器（平板开屏）", BROWSER, "20.2.840330", 200208400L, 113, "0.12.28"),
         new TestedApp("应用商店（底栏管理）", MARKET, "5.22.2", 5003422L, 111, "0.12.26"),
         new TestedApp("米家（Play 版）", HOME, "11.10.702", 11100702L, 110, "0.12.25"),
         new TestedApp("小米账号（后台广告开关）", "com.xiaomi.account", "R-25.10.23.03", 325102303L, 25, "0.9.3"),
@@ -134,6 +137,10 @@ public final class Rules {
                 result.add(play ? HOME_PLAY_MINE_VIEWS[i] : HOME_MINE_VIEWS[i]);
         }
         return result;
+    }
+
+    static boolean legacyPlayHome(String name, int code) {
+        return code == 81980 && "10.8.825".equals(name);
     }
 
     public static boolean healthRules(String pkg) {

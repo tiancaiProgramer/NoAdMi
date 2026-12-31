@@ -95,9 +95,15 @@ final class NativeAdsPanel {
             Map<String, JSONObject> states = readAll();
             ui(() -> {
                 apply(states); busy=false; controls();
-                int valid=0; for (Row row:rows.values()) if(row.enabled!=null)valid++;
+                int valid=0;
+                boolean rootUnavailable=false;
+                for (Row row:rows.values()) {
+                    if (row.enabled!=null) valid++;
+                    else if (row.error!=null && row.error.contains("Root")) rootUnavailable=true;
+                }
                 progress.setText("已读取 " + valid + "/" + rows.size() + " 项 · "
-                    + android.text.format.DateFormat.format("HH:mm:ss", System.currentTimeMillis()));
+                    + android.text.format.DateFormat.format("HH:mm:ss", System.currentTimeMillis())
+                    + (rootUnavailable ? "\n请检查 NoAdMi 的 Root 授权，点下方“刷新真实开关状态”重试。" : ""));
             });
         });
     }

@@ -22,6 +22,8 @@ final class MarketNavigationHooks {
         if (prefs.getBoolean(PromotionRules.MARKET_MINE_BANNER, false)) {
             try { carousel(loader); }
             catch (Throwable error) { HookEntry.report("skip market.mine.carousel " + error.getClass().getSimpleName()); }
+            try { carouselBinding(loader); }
+            catch (Throwable error) { HookEntry.report("skip market.mine.binding " + error.getClass().getSimpleName()); }
             try { modernBanner(loader); }
             catch (Throwable error) { HookEntry.report("skip market.mine.banner " + error.getClass().getSimpleName()); }
         }
@@ -141,6 +143,32 @@ final class MarketNavigationHooks {
             }
         });
         HookEntry.report("installed market.mine.carousel");
+    }
+
+    // Pad 8.23.0 can bind cached menu data. Leave the host map and non-banner rows intact.
+    private static void carouselBinding(ClassLoader loader) throws Exception {
+        Class<?> view = Reflect.findClassIfExists(ROOT + "h52native.view.MineMiddleView", loader);
+        if (view == null) return;
+        try { view.getDeclaredMethod("addBanner", Map.Entry.class,
+                Reflect.findClass(ROOT + "h52native.INativeFragmentContext", loader)); }
+        catch (NoSuchMethodException noCarousel) { return; }
+        Class<?> banner = Reflect.findClass(ROOT + "h52native.componentbeans.MineMiddleBannerData", loader);
+        Class<?> context = Reflect.findClass(ROOT + "h52native.INativeFragmentContext", loader);
+        Method bind = view.getDeclaredMethod("bindData", context, Map.class);
+        if (bind.getReturnType() != void.class || Modifier.isStatic(bind.getModifiers())) return;
+        HookRuntime.hookMethod(bind, new MethodHook() {
+            final AtomicBoolean logged = new AtomicBoolean();
+            @Override protected void beforeHookedMethod(Param p) {
+                if (!(p.args[1] instanceof Map)) return;
+                Map<?,?> original = (Map<?,?>)p.args[1];
+                Map<?,?> filtered = withoutBanner(original, banner);
+                if (filtered != original) {
+                    p.args[1] = filtered;
+                    if (logged.compareAndSet(false, true)) HookEntry.report("hit market.mine.binding");
+                }
+            }
+        });
+        HookEntry.report("installed market.mine.binding");
     }
 
     private static void modernBanner(ClassLoader loader) {

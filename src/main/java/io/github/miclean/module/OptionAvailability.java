@@ -52,7 +52,7 @@ final class OptionAvailability {
             String installer = null;
             try { installer = pm.getInstallerPackageName(Rules.HOME); }
             catch (RuntimeException ignored) {}
-            region = playHome(home.versionCode, installer);
+            region = !Rules.legacyPlayHome(home.versionName, home.versionCode) && playHome(home.versionCode, installer);
         }
         PackageInfo market = installed.get(Rules.MARKET);
         Set<MarketTab> tabs = EnumSet.noneOf(MarketTab.class);
@@ -132,10 +132,14 @@ final class OptionAvailability {
         return rows;
     }
 
-    static boolean hasAds(Set<String> packages) {
+    static boolean networkAvailable(boolean telephony, boolean largeScreen) {
+        return telephony || !largeScreen;
+    }
+
+    static boolean hasAds(Set<String> packages, boolean network) {
         for (String pkg : Arrays.asList(Rules.HOME, Rules.HEALTH, Rules.HEALTH_PLAY, Rules.BROWSER,
-                Rules.MARKET, Rules.SECURITY_CENTER, Rules.SECURITY_ADD))
+                Rules.MARKET, Rules.SECURITY_ADD))
             if (packages.contains(pkg)) return true;
-        return false;
+        return network && packages.contains(Rules.SECURITY_CENTER);
     }
 }
